@@ -1,0 +1,3 @@
+{
+  "ConnectionString": "Server=127.0.0.1;Port=3306;Database=battlearena_game;User ID=ba_server;Password=ba-server-2026;Connection Timeout=3;"
+}
