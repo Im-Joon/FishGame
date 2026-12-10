@@ -6,10 +6,12 @@ namespace BattleArenaServer
         // 클라이언트 → 서버
         public const int LOGIN = 1;
         public const int CHAT = 2;
+        public const int REGISTER = 3;
 
         // 서버 → 클라이언트
         public const int WELCOME = 11;
         public const int CHAT_ECHO = 12;
+        public const int AUTH_RESULT = 13;
         public const int PLAYER_IN = 20;
         public const int PLAYER_OUT = 21;
 
@@ -59,9 +61,25 @@ namespace BattleArenaServer
 
     public class LoginPacket
     {
-        public string? TargetNickname { get; set; }
         public int Type { get; set; } = PacketType.LOGIN;
+        public string LoginId { get; set; } = "";
+        public string Password { get; set; } = "";
+        public string? TargetNickname { get; set; }
+    }
+
+    public class RegisterPacket
+    {
+        public int Type { get; set; } = PacketType.REGISTER;
+        public string LoginId { get; set; } = "";
         public string Nickname { get; set; } = "";
+        public string Password { get; set; } = "";
+    }
+
+    public class AuthResultPacket
+    {
+        public int Type { get; set; } = PacketType.AUTH_RESULT;
+        public bool Success { get; set; }
+        public string Message { get; set; } = "";
     }
 
     public class ChatPacket
@@ -72,6 +90,7 @@ namespace BattleArenaServer
 
     public class WelcomePacket
     {
+        public int Uid { get; set; }
         public int Type { get; set; } = PacketType.WELCOME;
         public int PlayerId { get; set; }
         public string Message { get; set; } = "";

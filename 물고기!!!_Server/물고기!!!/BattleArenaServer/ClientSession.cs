@@ -122,15 +122,13 @@ namespace BattleArenaServer
                     // null이면 연결이 끊긴 것
                     if (json == null) break;
 
-                    Console.WriteLine($"[수신] ID:{PlayerId}  {json}");
-
                     // 패킷 처리
                     await HandlePacketAsync(json);
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[에러] ID:{PlayerId}  {ex.Message}");
+                Console.WriteLine($"[에러] ID:{PlayerId}  {ex.GetType().Name}");
             }
             finally
             {
@@ -151,6 +149,10 @@ namespace BattleArenaServer
 
             switch (type)
             {
+                case PacketType.REGISTER:
+                    await HandleRegisterAsync(json);
+                    break;
+
                 case PacketType.LOGIN:
                     await HandleLoginAsync(json);
                     break;
@@ -167,109 +169,126 @@ namespace BattleArenaServer
             }
         }
 
-        /// <summary>
-        /// 로그인 처리
-        ///
-        /// ── 8주차 : DB 에서 플레이어를 찾거나 만듭니다 ──
-        ///
-        ///   여기서는 await 로 DB 를 기다려도 됩니다.
-        ///   이 함수는 "이 사람 전용" 수신 루프에서 돌기 때문에
-        ///   기다리는 동안 멈추는 건 이 사람의 로그인뿐입니다.
-        ///   게임 루프(GameLoop)는 계속 돕니다.
-        /// </summary>
+        private async Task HandleRegisterAsync(string json)
+        {
+            if (IsLoggedIn || !await CanUseAccountsAsync())
+                return;
+
+            RegisterPacket? request = JsonConvert.DeserializeObject<RegisterPacket>(json);
+            string loginId = (request?.LoginId ?? "").Trim();
+            string nickname = (request?.Nickname ?? "").Trim();
+            string password = request?.Password ?? "";
+            if (!AccountRepository.IsValidLoginId(loginId) || !AccountRepository.IsValidPassword(password) ||
+                nickname.Length is < 1 or > MAX_NICKNAME || nickname.IndexOfAny(new[] { ',', '|', '\r', '\n' }) >= 0)
+            {
+                await SendAuthResultAsync(false, "Check the login ID, nickname, and password.");
+                return;
+            }
+
+            try
+            {
+                await AccountRepository.RegisterAsync(loginId, nickname, password);
+                await SendAuthResultAsync(true, "Account created.");
+            }
+            catch (MySqlConnector.MySqlException ex) when (
+                ex.ErrorCode == MySqlConnector.MySqlErrorCode.DuplicateKeyEntry)
+            {
+                await SendAuthResultAsync(false, "That login ID or nickname is already in use.");
+            }
+            catch (MySqlConnector.MySqlException ex)
+            {
+                Console.WriteLine($"[DB] Register failed ({ex.Number})");
+                await SendAuthResultAsync(false, "Account database unavailable.");
+            }
+        }
+
         private async Task HandleLoginAsync(string json)
         {
-            if (IsLoggedIn) return;
+            if (IsLoggedIn || !await CanUseAccountsAsync())
+                return;
+
             LoginPacket? login = JsonConvert.DeserializeObject<LoginPacket>(json);
-            if (login == null) return;
-
-            // ── 1. 닉네임 검사 — DB 에 보내기 전에 ──
-            //   VARCHAR(20) 보다 길면 MySQL 이 1406 에러로 거부합니다.
-            //   DB 까지 가기 전에 서버가 먼저 막습니다.
-            string nick = (login.Nickname ?? "").Trim();
-            if (nick.Length == 0) nick = $"Player{PlayerId}";
-            if (nick.Length > MAX_NICKNAME) nick = nick.Substring(0, MAX_NICKNAME);
-
-            Nickname = nick;
-            string greeting;
-
-            // ── 2. DB 에서 찾거나 만들기 ──
-            if (Db.IsAvailable)
+            string loginId = (login?.LoginId ?? "").Trim();
+            string password = login?.Password ?? "";
+            if (!AccountRepository.IsValidLoginId(loginId) || !AccountRepository.IsValidPassword(password))
             {
-                try
-                {
-                    PlayerRecord player = await PlayerRepository.LoginAsync(nick);
-
-                    // ── 같은 계정이 이미 접속해 있으면 막기 ──
-                    //   한 판에 같은 플레이어가 두 줄이면 match_results 의 기본키가 겹쳐
-                    //   그 판 저장이 통째로 실패합니다.
-                    //   "확인하고 등록" 을 한 번에(TryAdd) 해야 두 명이 동시에 들어와도 안 겹칩니다.
-                    if (!GameServer.Instance.TryClaimAccount(player.Id, PlayerId))
-                    {
-                        Console.WriteLine($"[로그인] 거부 — {player.Nickname} 은(는) 이미 접속 중");
-                        await SendAsync(new NoticePacket
-                        {
-                            Type = PacketType.PLAYER_OUT,
-                            Message = $"{player.Nickname} 계정은 이미 접속 중입니다."
-                        });
-                        Disconnect();
-                        return;
-                    }
-
-                    DbPlayerId = player.Id;
-                    Nickname = player.Nickname;     // ★ DB 에 있는 이름이 진짜입니다
-                    BestScore = player.BestScore;
-
-                    greeting = player.GamesPlayed == 0
-                        ? $"{Nickname}님, 처음 오셨네요! 환영합니다."
-                        : $"{Nickname}님, 다시 오셨네요! 최고 점수 {player.BestScore}점 · {player.GamesPlayed}판";
-
-                    // ── 9주차 : 전체 순위 붙이기 (Redis) ──
-                    greeting += await RankTextAsync(Nickname);
-
-                    // ── 10주차 : 지난 판 기록 붙이기 (MongoDB) ──
-                    greeting += await LastMatchTextAsync(Nickname);
-                }
-                catch (NotImplementedException ex)
-                {
-                    // 아직 TODO 를 안 채운 경우
-                    Console.WriteLine($"[DB] {ex.Message} 가 비어 있습니다 — 손님으로 입장");
-                    DbPlayerId = 0;
-                    greeting = $"{Nickname}님, 환영합니다. (서버 로그인 코드 작성 중 — 저장되지 않습니다)";
-                }
-                catch (Exception ex)
-                {
-                    // DB 가 죽어 있어도 게임은 됩니다. 저장만 안 됩니다.
-                    Console.WriteLine($"[DB] 로그인 실패 — 손님으로 입장 : {ex.Message}");
-                    DbPlayerId = 0;
-                    greeting = $"{Nickname}님, 환영합니다. (DB 연결 실패 — 이번 판은 저장되지 않습니다)";
-                }
-            }
-            else
-            {
-                greeting = $"{Nickname}님, 환영합니다. (DB 없이 실행 중 — 저장되지 않습니다)";
+                await SendAuthResultAsync(false, "Invalid login ID or password.");
+                return;
             }
 
-            Console.WriteLine($"[로그인] {Nickname} (접속번호 {PlayerId} · DB id {DbPlayerId})");
+            PlayerRecord? player;
+            try
+            {
+                player = await AccountRepository.AuthenticateAsync(loginId, password);
+            }
+            catch (MySqlConnector.MySqlException ex)
+            {
+                Console.WriteLine($"[DB] Login failed ({ex.Number})");
+                await SendAuthResultAsync(false, "Account database unavailable.");
+                return;
+            }
 
-            EntryTargetNickname = (login.TargetNickname ?? "").Trim();
+            if (player == null)
+            {
+                await SendAuthResultAsync(false, "Invalid login ID or password.");
+                return;
+            }
+            if (!GameServer.Instance.TryClaimAccount(player.Id, PlayerId))
+            {
+                await SendAuthResultAsync(false, "That account is already connected.");
+                return;
+            }
+
+            DbPlayerId = player.Id;
+            Nickname = player.Nickname;
+            BestScore = player.BestScore;
+            EntryTargetNickname = (login?.TargetNickname ?? "").Trim();
+
+            try
+            {
+                await PlayerRepository.TouchLoginAsync(player.Id);
+            }
+            catch (MySqlConnector.MySqlException ex)
+            {
+                Console.WriteLine($"[DB] Could not update last login ({ex.Number})");
+            }
+
+            Console.WriteLine($"[로그인] {Nickname} (접속번호 {PlayerId} · UID {DbPlayerId})");
             _loggedIn = true;
-            // 1. 본인에게 환영 메시지
             await SendAsync(new WelcomePacket
             {
                 PlayerId = PlayerId,
-                Message = greeting,
+                Uid = DbPlayerId,
+                Message = $"{Nickname}님, 환영합니다.",
                 Nickname = Nickname,
                 BestScore = BestScore,
             });
 
-            // 2. 다른 사람들에게 입장 알림
             GameServer.Instance.Broadcast(new NoticePacket
             {
                 Type = PacketType.PLAYER_IN,
                 Message = $"{Nickname}님이 입장했습니다."
             }, exceptPlayerId: PlayerId);
         }
+
+        private async Task<bool> CanUseAccountsAsync()
+        {
+            if (_socket.RemoteEndPoint is not System.Net.IPEndPoint peer ||
+                !System.Net.IPAddress.IsLoopback(peer.Address))
+            {
+                await SendAuthResultAsync(false, "Account login is available on localhost only.");
+                return false;
+            }
+            if (!Db.IsAvailable)
+            {
+                await SendAuthResultAsync(false, "Account database unavailable.");
+                return false;
+            }
+            return true;
+        }
+
+        private Task SendAuthResultAsync(bool success, string message)
+            => SendAsync(new AuthResultPacket { Success = success, Message = message });
 
         // ═══════════════════════════════════════
         // 전송
