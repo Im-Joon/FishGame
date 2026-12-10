@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -84,9 +85,6 @@ namespace BattleArenaServer
         /// <summary>맵에 동시에 존재할 수 있는 아이템 수</summary>
         private const int MAX_ITEMS = 22;
 
-        /// <summary>아이템을 주울 수 있는 거리 (0이면 같은 칸만)</summary>
-        private const int PICK_RANGE = 1;
-
         /// <summary>보석이 나올 확률 (%) — 나머지는 코인</summary>
         private const int GEM_PERCENT = 20;
 
@@ -136,21 +134,10 @@ namespace BattleArenaServer
         /// </summary>
         private const int MAX_PENDING = 5;
 
-        /// <summary>
-        /// 한 걸음에 필요한 틱 수 (오늘의 핵심 상수 ②)
-        ///
-        /// 틱당 하나씩 꺼내 쓰기만 하면 최고 속도가 초당 30칸이 됩니다.
-        /// 클라이언트는 0.132초마다 한 번 보내니 초당 7~8칸인데,
-        /// 치터는 초당 30칸까지 낼 수 있다는 뜻입니다. 여전히 4배 빠릅니다.
-        ///
-        /// 그래서 걸음에도 쿨타임을 둡니다.
-        /// 4틱 = 132ms = 클라이언트의 이동 쿨다운과 같은 값입니다.
-        ///
-        /// ★ 이 값과 GameConfig.MOVE_COOLDOWN 은 같아야 합니다.
-        ///   서버가 더 느리면 입력이 쌓여서 조작이 밀리고,
-        ///   서버가 더 빠르면 치터에게 여유를 주는 셈입니다.
-        /// </summary>
-        private const int STEP_TICKS = 4;
+        private const float MoveSpeed = 5.5f;
+        private const float GridScaleX = 0.88f;
+        private const float GridScaleY = 0.8f;
+        private const int InputTimeoutTicks = 5;
 
         /// <summary>
         /// ═══════════════════════════════════════════════
@@ -192,8 +179,8 @@ namespace BattleArenaServer
             = new Dictionary<int, Queue<InputCommand>>();
 
         // ── 판 상태 ──
-        private bool     _inRound;
-        private int      _roundNo;
+        private bool _inRound;
+        private int _roundNo;
         private DateTime _roundStartedAt;
 
         // [10주차] 이번 판에 일어난 일 (판 로그 → MongoDB)
@@ -201,7 +188,7 @@ namespace BattleArenaServer
         private string _leader = "";
         private DateTime _phaseEndsAt;        // 판 끝 시각 또는 쉬는 시간 끝 시각
 
-        public int  RoundNo => _roundNo;
+        public int RoundNo => _roundNo;
         public bool InRound => _inRound;
 
         private readonly SaveQueue _saveQueue;
@@ -211,15 +198,15 @@ namespace BattleArenaServer
         private long _rejectCount;
         private long _dropCount;
 
-        public long Tick        => _tick;
-        public long InputCount  => _inputCount;
+        public long Tick => _tick;
+        public long InputCount => _inputCount;
         public long RejectCount => _rejectCount;
-        public long DropCount   => _dropCount;
-        public int  ItemCount   => _items.Count;
+        public long DropCount => _dropCount;
+        public int ItemCount => _items.Count;
 
         public GameLoop(UdpServer udp, SaveQueue saveQueue)
         {
-            _udp       = udp;
+            _udp = udp;
             _saveQueue = saveQueue;
         }
 
@@ -229,16 +216,19 @@ namespace BattleArenaServer
         public async Task RunAsync()
         {
             Console.WriteLine($"[게임] 틱 루프 시작 ({1000 / TICK_MS}fps · 맵 {MAP_W}x{MAP_H})");
-            Console.WriteLine($"[게임] 입력 버퍼 {MAX_PENDING}개 · " +
-                              $"걸음 쿨타임 {STEP_TICKS}틱({STEP_TICKS * TICK_MS}ms)");
+            Console.WriteLine($"[게임] 이동 속도 {MoveSpeed} · 입력 제한 시간 {InputTimeoutTicks * TICK_MS}ms");
             Console.WriteLine($"[게임] 한 판 {RoundSeconds}초 · 쉬는 시간 {BREAK_SECONDS}초");
             Console.WriteLine();
 
             StartRound(GameServer.Instance.GetSessions());
+            long lastTick = Stopwatch.GetTimestamp();
 
             while (true)
             {
                 await Task.Delay(TICK_MS);
+                long now = Stopwatch.GetTimestamp();
+                float elapsedSeconds = (float)Math.Min(0.1, Stopwatch.GetElapsedTime(lastTick, now).TotalSeconds);
+                lastTick = now;
                 _tick++;
 
                 var sessions = GameServer.Instance.GetSessions();
@@ -250,7 +240,7 @@ namespace BattleArenaServer
                 IntakeInputs();
 
                 // 2. 각 줄에서 하나씩 꺼내 걸음을 옮긴다
-                StepPlayers(sessions);
+                StepPlayers(sessions, elapsedSeconds);
 
                 // 3. 게임 로직 — 판이 진행 중일 때만
                 if (_inRound)
@@ -274,15 +264,15 @@ namespace BattleArenaServer
             if (DateTime.Now < _phaseEndsAt) return;
 
             if (_inRound) EndRound(sessions);
-            else          StartRound(sessions);
+            else StartRound(sessions);
         }
 
         private void StartRound(List<ClientSession> sessions)
         {
             _roundNo++;
-            _inRound        = true;
+            _inRound = true;
             _roundStartedAt = DateTime.Now;
-            _phaseEndsAt    = _roundStartedAt.AddSeconds(RoundSeconds);
+            _phaseEndsAt = _roundStartedAt.AddSeconds(RoundSeconds);
 
             // 점수와 맵을 새로
             _items.Clear();
@@ -292,7 +282,7 @@ namespace BattleArenaServer
             {
                 s.Score = 0;
                 s.Coins = 0;
-                s.Gems  = 0;
+                s.Gems = 0;
             }
 
             Console.WriteLine($"[판] {_roundNo}판 시작 ({RoundSeconds}초)");
@@ -311,7 +301,7 @@ namespace BattleArenaServer
         /// </summary>
         private void EndRound(List<ClientSession> sessions)
         {
-            _inRound     = false;
+            _inRound = false;
             _phaseEndsAt = DateTime.Now.AddSeconds(BREAK_SECONDS);
             _items.Clear();
 
@@ -333,8 +323,8 @@ namespace BattleArenaServer
 
             GameServer.Instance.Broadcast(new RoundEndPacket
             {
-                RoundNo   = _roundNo,
-                Board     = board.ToString(),
+                RoundNo = _roundNo,
+                Board = board.ToString(),
                 NextInSec = BREAK_SECONDS,
             });
 
@@ -355,10 +345,10 @@ namespace BattleArenaServer
             // ═══════════════════════════════════════
             var record = new MatchRecord
             {
-                RoundNo   = _roundNo,
+                RoundNo = _roundNo,
                 StartedAt = _roundStartedAt,
-                EndedAt   = DateTime.Now,
-                Events    = _events,          // [10주차] 판 로그
+                EndedAt = DateTime.Now,
+                Events = _events,          // [10주차] 판 로그
             };
 
             var seen = new HashSet<int>();
@@ -372,10 +362,10 @@ namespace BattleArenaServer
                 {
                     PlayerId = s.DbPlayerId,
                     Nickname = s.Nickname,
-                    Score    = s.Score,
-                    Ranking  = i + 1,
-                    Coins    = s.Coins,
-                    Gems     = s.Gems,
+                    Score = s.Score,
+                    Ranking = i + 1,
+                    Coins = s.Coins,
+                    Gems = s.Gems,
                 });
             }
 
@@ -449,7 +439,7 @@ namespace BattleArenaServer
             foreach (var other in GameServer.Instance.GetSessions())
             {
                 if (other.UdpEndPoint != null)
-                    occupied.Add((other.X, other.Y));
+                    occupied.Add(((int)MathF.Round(other.X), (int)MathF.Round(other.Y)));
             }
 
             var freeCells = new List<(int X, int Y)>();
@@ -577,31 +567,33 @@ namespace BattleArenaServer
         //
         //    → 패킷을 아무리 빨리 보내도 속도가 안 빨라집니다
         // ═══════════════════════════════════════
-        private void StepPlayers(List<ClientSession> sessions)
+        private void StepPlayers(List<ClientSession> sessions, float elapsedSeconds)
         {
             foreach (var s in sessions)
             {
-                // (1) 아직 걸음 차례가 아니면 넘어갑니다
-                if (!DefenseOff && _tick < s.NextStepTick) continue;
+                if (_pending.TryGetValue(s.PlayerId, out Queue<InputCommand>? q))
+                {
+                    while (q.TryDequeue(out InputCommand cmd))
+                    {
+                        s.DirectionX = Math.Clamp(cmd.Dx, -1, 1);
+                        s.DirectionY = Math.Clamp(cmd.Dy, -1, 1);
+                        s.LastDirectionTick = _tick;
+                        s.AckSeq = cmd.Seq;
+                    }
+                }
 
-                // (2) 줄에 입력이 없으면 가만히 있습니다
-                if (!_pending.TryGetValue(s.PlayerId, out Queue<InputCommand>? q)) continue;
-                if (q.Count == 0) continue;
+                if (_tick - s.LastDirectionTick >= InputTimeoutTicks)
+                    continue;
 
-                InputCommand cmd = q.Dequeue();
-
-                s.NextStepTick = _tick + STEP_TICKS;
-
-                // 좌표는 서버가 계산합니다
-                s.X = Math.Clamp(s.X + cmd.Dx, 0, MAP_W - 1);
-                s.Y = Math.Clamp(s.Y + cmd.Dy, 0, MAP_H - 1);
-
-                // ★ 어디까지 반영했는지 적어둡니다
-                //
-                //   이 번호를 STATE 에 실어 보내면 클라이언트가
-                //   "내 152번까지는 서버가 처리했구나" 를 알 수 있습니다.
-                //   그래야 자기 예측을 맞춰볼 수 있습니다.
-                s.AckSeq = cmd.Seq;
+                int dx = s.DirectionX;
+                int dy = s.DirectionY;
+                float magnitude = Math.Max(1f, MathF.Sqrt(dx * dx + dy * dy));
+                float step = MoveSpeed * elapsedSeconds / magnitude;
+                float nextX = Math.Clamp(s.X + dx * step / GridScaleX, 0f, MAP_W - 1f);
+                if (nextX != s.X)
+                    s.FacingLeft = nextX < s.X;
+                s.X = nextX;
+                s.Y = Math.Clamp(s.Y + dy * step / GridScaleY, 0f, MAP_H - 1f);
             }
 
             // 나간 사람의 줄 치우기
@@ -635,10 +627,13 @@ namespace BattleArenaServer
                 if (player.UdpEndPoint == null)
                     continue;
 
-                for (int dy = -PICK_RANGE; dy <= PICK_RANGE; dy++)
+                for (int y = 0; y < MAP_H; y++)
                 {
-                    for (int dx = -PICK_RANGE; dx <= PICK_RANGE; dx++)
-                        blocked.Add((player.X + dx, player.Y + dy));
+                    for (int x = 0; x < MAP_W; x++)
+                    {
+                        if (TouchesFood(player, x, y))
+                            blocked.Add((x, y));
+                    }
                 }
             }
 
@@ -669,6 +664,10 @@ namespace BattleArenaServer
             }
         }
 
+        private static bool TouchesFood(ClientSession player, int x, int y) =>
+            FishRules.TouchesFood((x - player.X) * GridScaleX, (y - player.Y) * GridScaleY,
+                FishRules.ScaleForScore(player.Score), player.FacingLeft);
+
         private async Task CheckPickupsAsync(List<ClientSession> sessions)
         {
             if (_items.Count == 0) return;
@@ -681,8 +680,7 @@ namespace BattleArenaServer
 
                 foreach (var item in _items.Values)
                 {
-                    if (Math.Abs(item.X - s.X) > PICK_RANGE) continue;
-                    if (Math.Abs(item.Y - s.Y) > PICK_RANGE) continue;
+                    if (!TouchesFood(s, item.X, item.Y)) continue;
 
                     taken.Add((s, item));
                     break;      // 한 틱에 하나만
@@ -698,14 +696,19 @@ namespace BattleArenaServer
 
                 who.Score += what.Points;
                 if (what.Type == 1) who.Gems++;
-                else                who.Coins++;
+                else who.Coins++;
 
                 // [10주차] 판 로그 — 아이템 먹음
                 double t = Math.Round((DateTime.Now - _roundStartedAt).TotalSeconds, 1);
                 _events.Add(new RoundEvent
                 {
-                    T = t, Type = "pickup", Who = who.Nickname,
-                    Item = what.Type == 1 ? "gem" : "coin", Points = what.Points, X = what.X, Y = what.Y,
+                    T = t,
+                    Type = "pickup",
+                    Who = who.Nickname,
+                    Item = what.Type == 1 ? "gem" : "coin",
+                    Points = what.Points,
+                    X = what.X,
+                    Y = what.Y,
                 });
 
                 // [10주차] 판 로그 — 선두가 바뀜 (모양이 다른 사건)
@@ -720,11 +723,11 @@ namespace BattleArenaServer
 
                 GameServer.Instance.Broadcast(new TakenPacket
                 {
-                    ItemId   = what.Id,
+                    ItemId = what.Id,
                     PlayerId = who.PlayerId,
                     Nickname = who.Nickname,
                     ItemType = what.Type,
-                    Points   = what.Points,
+                    Points = what.Points,
                 });
 
                 if (who.Score >= TargetScore)
@@ -776,7 +779,7 @@ namespace BattleArenaServer
             foreach (var s in sessions)
             {
                 if (s.UdpEndPoint == null) continue;
-                body.Append($"|{s.PlayerId},{s.Nickname},{s.X},{s.Y}");
+                body.Append(FormattableString.Invariant($"|{s.PlayerId},{s.Nickname},{s.X:0.###},{s.Y:0.###},{(s.FacingLeft ? 1 : 0)}"));
                 any = true;
             }
 
@@ -794,7 +797,7 @@ namespace BattleArenaServer
             {
                 if (s.UdpEndPoint == null) continue;
 
-                string stateMsg = $"{UdpPacket.STATE}|{s.AckSeq}{bodyMsg}";
+                string stateMsg = $"{UdpPacket.STATE}|{s.AckSeq}|CONTINUOUS{bodyMsg}";
 
                 await _udp.SendToAsync(s.UdpEndPoint, stateMsg);
                 await _udp.SendToAsync(s.UdpEndPoint, itemsMsg);

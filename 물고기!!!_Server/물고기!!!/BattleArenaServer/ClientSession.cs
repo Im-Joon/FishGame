@@ -13,12 +13,13 @@ namespace BattleArenaServer
     /// </summary>
     public class ClientSession
     {
-        public int    PlayerId { get; private set; }
+        public int PlayerId { get; private set; }
         public string Nickname { get; private set; } = "Unknown";
 
         // ── 5주차 추가 : 위치 정보 ──
-        public int X { get; set; }
-        public int Y { get; set; }
+        public float X { get; set; }
+        public float Y { get; set; }
+        public bool FacingLeft { get; set; }
 
         /// <summary>
         /// 이 플레이어의 UDP 주소
@@ -53,16 +54,9 @@ namespace BattleArenaServer
         /// </summary>
         public int AckSeq { get; set; }
 
-        /// <summary>
-        /// 다음 걸음이 가능해지는 틱 (6주차 추가)
-        ///
-        /// 걸음을 옮길 때마다 "지금 틱 + STEP_TICKS" 로 밀어둡니다.
-        /// 그 틱이 되기 전에는 입력이 쌓여 있어도 움직이지 않습니다.
-        ///
-        /// 이 한 줄이 속도핵을 막습니다.
-        /// 클라이언트가 초당 300번 보내도 걸음 수는 서버가 셉니다.
-        /// </summary>
-        public long NextStepTick { get; set; }
+        public int DirectionX { get; set; }
+        public int DirectionY { get; set; }
+        public long LastDirectionTick { get; set; }
 
         /// <summary>
         /// 모은 아이템 개수 (6주차 추가)
@@ -92,7 +86,7 @@ namespace BattleArenaServer
 
         /// <summary>이번 판에 먹은 코인 · 보석 개수</summary>
         public int Coins { get; set; }
-        public int Gems  { get; set; }
+        public int Gems { get; set; }
 
         /// <summary>닉네임 최대 길이 — players.nickname VARCHAR(20) 과 같아야 합니다</summary>
         public const int MAX_NICKNAME = 20;
@@ -102,8 +96,8 @@ namespace BattleArenaServer
 
         public ClientSession(Socket socket, int playerId)
         {
-            _socket   = socket;
-            PlayerId  = playerId;
+            _socket = socket;
+            PlayerId = playerId;
         }
 
         // ═══════════════════════════════════════
@@ -181,8 +175,8 @@ namespace BattleArenaServer
             //   VARCHAR(20) 보다 길면 MySQL 이 1406 에러로 거부합니다.
             //   DB 까지 가기 전에 서버가 먼저 막습니다.
             string nick = (login.Nickname ?? "").Trim();
-            if (nick.Length == 0)            nick = $"Player{PlayerId}";
-            if (nick.Length > MAX_NICKNAME)  nick = nick.Substring(0, MAX_NICKNAME);
+            if (nick.Length == 0) nick = $"Player{PlayerId}";
+            if (nick.Length > MAX_NICKNAME) nick = nick.Substring(0, MAX_NICKNAME);
 
             Nickname = nick;
             string greeting;
@@ -203,7 +197,7 @@ namespace BattleArenaServer
                         Console.WriteLine($"[로그인] 거부 — {player.Nickname} 은(는) 이미 접속 중");
                         await SendAsync(new NoticePacket
                         {
-                            Type    = PacketType.PLAYER_OUT,
+                            Type = PacketType.PLAYER_OUT,
                             Message = $"{player.Nickname} 계정은 이미 접속 중입니다."
                         });
                         Disconnect();
@@ -211,8 +205,8 @@ namespace BattleArenaServer
                     }
 
                     DbPlayerId = player.Id;
-                    Nickname   = player.Nickname;     // ★ DB 에 있는 이름이 진짜입니다
-                    BestScore  = player.BestScore;
+                    Nickname = player.Nickname;     // ★ DB 에 있는 이름이 진짜입니다
+                    BestScore = player.BestScore;
 
                     greeting = player.GamesPlayed == 0
                         ? $"{Nickname}님, 처음 오셨네요! 환영합니다."
@@ -229,14 +223,14 @@ namespace BattleArenaServer
                     // 아직 TODO 를 안 채운 경우
                     Console.WriteLine($"[DB] {ex.Message} 가 비어 있습니다 — 손님으로 입장");
                     DbPlayerId = 0;
-                    greeting   = $"{Nickname}님, 환영합니다. (서버 로그인 코드 작성 중 — 저장되지 않습니다)";
+                    greeting = $"{Nickname}님, 환영합니다. (서버 로그인 코드 작성 중 — 저장되지 않습니다)";
                 }
                 catch (Exception ex)
                 {
                     // DB 가 죽어 있어도 게임은 됩니다. 저장만 안 됩니다.
                     Console.WriteLine($"[DB] 로그인 실패 — 손님으로 입장 : {ex.Message}");
                     DbPlayerId = 0;
-                    greeting   = $"{Nickname}님, 환영합니다. (DB 연결 실패 — 이번 판은 저장되지 않습니다)";
+                    greeting = $"{Nickname}님, 환영합니다. (DB 연결 실패 — 이번 판은 저장되지 않습니다)";
                 }
             }
             else
@@ -249,9 +243,9 @@ namespace BattleArenaServer
             // 1. 본인에게 환영 메시지
             await SendAsync(new WelcomePacket
             {
-                PlayerId  = PlayerId,
-                Message   = greeting,
-                Nickname  = Nickname,
+                PlayerId = PlayerId,
+                Message = greeting,
+                Nickname = Nickname,
                 BestScore = BestScore,
             });
 
@@ -261,7 +255,7 @@ namespace BattleArenaServer
             // 2. 다른 사람들에게 입장 알림
             GameServer.Instance.Broadcast(new NoticePacket
             {
-                Type    = PacketType.PLAYER_IN,
+                Type = PacketType.PLAYER_IN,
                 Message = $"{Nickname}님이 입장했습니다."
             }, exceptPlayerId: PlayerId);
         }
@@ -371,7 +365,7 @@ namespace BattleArenaServer
             // 다른 사람들에게 퇴장 알림
             GameServer.Instance.Broadcast(new NoticePacket
             {
-                Type    = PacketType.PLAYER_OUT,
+                Type = PacketType.PLAYER_OUT,
                 Message = $"{Nickname}님이 나갔습니다."
             });
         }
