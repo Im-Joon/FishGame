@@ -5,12 +5,12 @@ namespace BattleArenaServer
     {
         // 클라이언트 → 서버
         public const int LOGIN = 1;
-        public const int CHAT  = 2;
+        public const int CHAT = 2;
 
         // 서버 → 클라이언트
-        public const int WELCOME    = 11;
-        public const int CHAT_ECHO  = 12;
-        public const int PLAYER_IN  = 20;
+        public const int WELCOME = 11;
+        public const int CHAT_ECHO = 12;
+        public const int PLAYER_IN = 20;
         public const int PLAYER_OUT = 21;
 
         // ── 6주차 추가 ──
@@ -22,7 +22,8 @@ namespace BattleArenaServer
         //   판(라운드)은 서버가 시작하고 서버가 끝냅니다.
         //   클라이언트는 신호를 받아서 화면만 바꿉니다.
         public const int ROUND_START = 40;   // 판 시작 — 남은 시간
-        public const int ROUND_END   = 41;   // 판 끝   — 최종 순위
+        public const int ROUND_END = 41;   // 판 끝   — 최종 순위
+        public const int ROUND_LOBBY = 42;
     }
 
     /// <summary>
@@ -49,46 +50,46 @@ namespace BattleArenaServer
     /// </summary>
     public static class UdpPacket
     {
-        public const string MOVE  = "MOVE";
+        public const string MOVE = "MOVE";
         public const string STATE = "STATE";
         public const string ITEMS = "ITEMS";
     }
 
     public class LoginPacket
     {
-        public int    Type     { get; set; } = PacketType.LOGIN;
+        public int Type { get; set; } = PacketType.LOGIN;
         public string Nickname { get; set; } = "";
     }
 
     public class ChatPacket
     {
-        public int    Type    { get; set; } = PacketType.CHAT;
+        public int Type { get; set; } = PacketType.CHAT;
         public string Message { get; set; } = "";
     }
 
     public class WelcomePacket
     {
-        public int    Type     { get; set; } = PacketType.WELCOME;
-        public int    PlayerId { get; set; }
-        public string Message  { get; set; } = "";
+        public int Type { get; set; } = PacketType.WELCOME;
+        public int PlayerId { get; set; }
+        public string Message { get; set; } = "";
 
         // ── 8주차 추가 ──
         /// <summary>서버가 확정한 닉네임 (DB 에 있는 이름)</summary>
-        public string Nickname  { get; set; } = "";
+        public string Nickname { get; set; } = "";
         /// <summary>DB 에 저장된 최고 점수 (DB 가 없으면 0)</summary>
-        public int    BestScore { get; set; }
+        public int BestScore { get; set; }
     }
 
     public class ChatEchoPacket
     {
-        public int    Type     { get; set; } = PacketType.CHAT_ECHO;
+        public int Type { get; set; } = PacketType.CHAT_ECHO;
         public string Nickname { get; set; } = "";
-        public string Message  { get; set; } = "";
+        public string Message { get; set; } = "";
     }
 
     public class NoticePacket
     {
-        public int    Type    { get; set; }
+        public int Type { get; set; }
         public string Message { get; set; } = "";
     }
 
@@ -99,14 +100,14 @@ namespace BattleArenaServer
     /// <summary>아이템 획득 알림</summary>
     public class TakenPacket
     {
-        public int    Type     { get; set; } = PacketType.TAKEN;
-        public int    ItemId   { get; set; }
-        public int    PlayerId { get; set; }
+        public int Type { get; set; } = PacketType.TAKEN;
+        public int ItemId { get; set; }
+        public int PlayerId { get; set; }
         public string Nickname { get; set; } = "";
 
         // ── 8주차 추가 ──
-        public int    ItemType { get; set; }   // 0 코인, 1 보석
-        public int    Points   { get; set; }   // 1 또는 5
+        public int ItemType { get; set; }   // 0 코인, 1 보석
+        public int Points { get; set; }   // 1 또는 5
     }
 
     /// <summary>
@@ -116,7 +117,7 @@ namespace BattleArenaServer
     /// </summary>
     public class ScorePacket
     {
-        public int    Type  { get; set; } = PacketType.SCORE;
+        public int Type { get; set; } = PacketType.SCORE;
         public string Board { get; set; } = "";
     }
 
@@ -127,7 +128,8 @@ namespace BattleArenaServer
     /// <summary>판 시작 (중간에 들어온 사람에게는 남은 시간으로 보냅니다)</summary>
     public class RoundStartPacket
     {
-        public int Type    { get; set; } = PacketType.ROUND_START;
+        public int Revision { get; set; }
+        public int Type { get; set; } = PacketType.ROUND_START;
         public int RoundNo { get; set; }
         public int Seconds { get; set; }
     }
@@ -140,9 +142,20 @@ namespace BattleArenaServer
     /// </summary>
     public class RoundEndPacket
     {
-        public int    Type      { get; set; } = PacketType.ROUND_END;
-        public int    RoundNo   { get; set; }
-        public string Board     { get; set; } = "";
-        public int    NextInSec { get; set; }
+        public int Revision { get; set; }
+        public int Type { get; set; } = PacketType.ROUND_END;
+        public int RoundNo { get; set; }
+        public string Board { get; set; } = "";
+        public int NextInSec { get; set; }
     }
+
+    public class RoundLobbyPacket
+    {
+        public int Type { get; set; } = PacketType.ROUND_LOBBY;
+        public int RoundNo { get; set; }
+        public int Revision { get; set; }
+        public bool Preparing { get; set; }
+        public int Seconds { get; set; }
+    }
+
 }

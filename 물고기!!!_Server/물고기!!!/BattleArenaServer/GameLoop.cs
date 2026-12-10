@@ -180,17 +180,51 @@ namespace BattleArenaServer
             = new Dictionary<int, Queue<InputCommand>>();
 
         // ── 판 상태 ──
-        private bool _inRound;
+        private const int MinPlayers = 2;
+        private const int PrepareSeconds = 3;
+
+        private enum RoundPhase { Waiting, Preparing, Playing, Results }
+
+        private sealed record RoundStatus(RoundPhase Phase, int Number, int Revision, long Deadline, string Board)
+        {
+            public int RemainingSeconds => (int)Math.Ceiling(Math.Max(0d,
+                (Deadline - Stopwatch.GetTimestamp()) / (double)Stopwatch.Frequency));
+
+            public object ToPacket() => Phase switch
+            {
+                RoundPhase.Playing => new RoundStartPacket
+                {
+                    RoundNo = Number,
+                    Revision = Revision,
+                    Seconds = RemainingSeconds
+                },
+                RoundPhase.Results => new RoundEndPacket
+                {
+                    RoundNo = Number,
+                    Revision = Revision,
+                    Board = Board,
+                    NextInSec = RemainingSeconds
+                },
+                _ => new RoundLobbyPacket
+                {
+                    RoundNo = Number,
+                    Revision = Revision,
+                    Preparing = Phase == RoundPhase.Preparing,
+                    Seconds = RemainingSeconds
+                }
+            };
+        }
+
+        private volatile RoundStatus _roundStatus = new(RoundPhase.Waiting, 1, 1, 0, "");
         private int _roundNo;
         private DateTime _roundStartedAt;
 
         // [10주차] 이번 판에 일어난 일 (판 로그 → MongoDB)
         private List<RoundEvent> _events = new List<RoundEvent>();
         private string _leader = "";
-        private DateTime _phaseEndsAt;        // 판 끝 시각 또는 쉬는 시간 끝 시각
 
         public int RoundNo => _roundNo;
-        public bool InRound => _inRound;
+        public bool InRound => _roundStatus.Phase == RoundPhase.Playing;
 
         private readonly SaveQueue _saveQueue;
 
@@ -221,7 +255,7 @@ namespace BattleArenaServer
             Console.WriteLine($"[게임] 한 판 {RoundSeconds}초 · 쉬는 시간 {BREAK_SECONDS}초");
             Console.WriteLine();
 
-            StartRound(GameServer.Instance.GetSessions());
+            Console.WriteLine($"[판] 최소 {MinPlayers}명 대기 중");
             long lastTick = Stopwatch.GetTimestamp();
 
             while (true)
@@ -232,27 +266,26 @@ namespace BattleArenaServer
                 lastTick = now;
                 _tick++;
 
+                IntakeInputs();
                 var sessions = GameServer.Instance.GetSessions();
-
-                // 0. 판 진행 (8주차)
                 UpdateRound(sessions);
 
-                // 1. 받은 입력을 검사해서 사람별 줄에 세운다
-                IntakeInputs();
-
                 // 2. 각 줄에서 하나씩 꺼내 걸음을 옮긴다
-                if (_inRound)
+                if (InRound)
                     RespawnPlayers(sessions, now);
-                StepPlayers(sessions, elapsedSeconds);
+                if (_roundStatus.Phase != RoundPhase.Results)
+                    StepPlayers(sessions, elapsedSeconds);
+                else
+                    _pending.Clear();
 
                 // 3. 게임 로직 — 판이 진행 중일 때만
-                if (_inRound)
+                if (InRound)
                 {
                     await CheckPredationAsync(sessions, now);
-                    if (_inRound)
+                    if (InRound)
                         await CheckPickupsAsync(sessions);
 
-                    if (_inRound)
+                    if (InRound)
                         FillItems(sessions);
                 }
 
@@ -266,18 +299,51 @@ namespace BattleArenaServer
         // ═══════════════════════════════════════
         private void UpdateRound(List<ClientSession> sessions)
         {
-            if (DateTime.Now < _phaseEndsAt) return;
+            RoundStatus current = _roundStatus;
+            bool expired = current.RemainingSeconds == 0;
+            if (current.Phase == RoundPhase.Playing)
+            {
+                if (expired)
+                    EndRound(sessions);
+                return;
+            }
 
-            if (_inRound) EndRound(sessions);
-            else StartRound(sessions);
+            if (current.Phase == RoundPhase.Results && !expired)
+                return;
+
+            int ready = sessions.FindAll(s => s.UdpEndPoint != null).Count;
+            if (ready < MinPlayers)
+            {
+                if (current.Phase != RoundPhase.Waiting)
+                {
+                    SetRoundPhase(RoundPhase.Waiting);
+                    Console.WriteLine($"[판] 참가자 {ready}명 · 대기 중");
+                }
+                return;
+            }
+
+            if (current.Phase != RoundPhase.Preparing)
+            {
+                SetRoundPhase(RoundPhase.Preparing, PrepareSeconds);
+                Console.WriteLine($"[판] {ready}명 준비 · {PrepareSeconds}초 뒤 시작");
+            }
+            else if (expired)
+                StartRound(sessions);
+        }
+
+        private void SetRoundPhase(RoundPhase phase, int seconds = 0, string board = "")
+        {
+            int number = phase is RoundPhase.Waiting or RoundPhase.Preparing ? _roundNo + 1 : _roundNo;
+            long deadline = Stopwatch.GetTimestamp() + seconds * Stopwatch.Frequency;
+            var next = new RoundStatus(phase, number, _roundStatus.Revision + 1, deadline, board);
+            _roundStatus = next;
+            GameServer.Instance.Broadcast(next.ToPacket());
         }
 
         private void StartRound(List<ClientSession> sessions)
         {
             _roundNo++;
-            _inRound = true;
             _roundStartedAt = DateTime.Now;
-            _phaseEndsAt = _roundStartedAt.AddSeconds(RoundSeconds);
 
             // 점수와 맵을 새로
             _items.Clear();
@@ -294,11 +360,7 @@ namespace BattleArenaServer
 
             Console.WriteLine($"[판] {_roundNo}판 시작 ({RoundSeconds}초)");
 
-            GameServer.Instance.Broadcast(new RoundStartPacket
-            {
-                RoundNo = _roundNo,
-                Seconds = RoundSeconds,
-            });
+            SetRoundPhase(RoundPhase.Playing, RoundSeconds);
 
             _ = BroadcastScoreAsync(sessions);
         }
@@ -308,8 +370,6 @@ namespace BattleArenaServer
         /// </summary>
         private void EndRound(List<ClientSession> sessions)
         {
-            _inRound = false;
-            _phaseEndsAt = DateTime.Now.AddSeconds(BREAK_SECONDS);
             _items.Clear();
 
             // ── 순위 : 점수 높은 순, 같으면 먼저 접속한 순 ──
@@ -328,12 +388,7 @@ namespace BattleArenaServer
             Console.WriteLine($"[판] {_roundNo}판 끝 — {players.Count}명 · " +
                               (players.Count > 0 ? $"1위 {players[0].Nickname} {players[0].Score}점" : "참가자 없음"));
 
-            GameServer.Instance.Broadcast(new RoundEndPacket
-            {
-                RoundNo = _roundNo,
-                Board = board.ToString(),
-                NextInSec = BREAK_SECONDS,
-            });
+            SetRoundPhase(RoundPhase.Results, BREAK_SECONDS, board.ToString());
 
             // ═══════════════════════════════════════
             // [8주차 TODO 7 · 완성] 판 결과를 저장 큐에 넣기
@@ -421,23 +476,10 @@ namespace BattleArenaServer
         /// 판 도중에 들어오면 남은 시간만큼만 플레이합니다.
         /// 쉬는 시간에 들어오면 다음 판 시작 신호를 기다립니다.
         /// </summary>
-        public async Task SendRoundInfoAsync(ClientSession s)
-        {
-            if (!_inRound) return;
-
-            int remain = (int)Math.Ceiling((_phaseEndsAt - DateTime.Now).TotalSeconds);
-            if (remain < 1) return;
-
-            await s.SendAsync(new RoundStartPacket
-            {
-                RoundNo = _roundNo,
-                Seconds = remain,
-            });
-        }
+        public Task SendRoundInfoAsync(ClientSession s) => s.SendAsync(_roundStatus.ToPacket());
 
         /// <summary>통계 출력용 — 지금 판의 남은 시간</summary>
-        public int RemainSeconds =>
-            Math.Max(0, (int)Math.Ceiling((_phaseEndsAt - DateTime.Now).TotalSeconds));
+        public int RemainSeconds => _roundStatus.RemainingSeconds;
 
         private bool TryAssignSpawn(ClientSession player)
         {
