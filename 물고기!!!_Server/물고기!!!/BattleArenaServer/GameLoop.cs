@@ -443,6 +443,37 @@ namespace BattleArenaServer
         public int RemainSeconds =>
             Math.Max(0, (int)Math.Ceiling((_phaseEndsAt - DateTime.Now).TotalSeconds));
 
+        private bool TryAssignSpawn(ClientSession player)
+        {
+            var occupied = new HashSet<(int X, int Y)>();
+
+            foreach (var other in GameServer.Instance.GetSessions())
+            {
+                if (other.UdpEndPoint != null)
+                    occupied.Add((other.X, other.Y));
+            }
+
+            var freeCells = new List<(int X, int Y)>();
+
+            for (int y = 0; y < MAP_H; y++)
+            {
+                for (int x = 0; x < MAP_W; x++)
+                {
+                    if (!occupied.Contains((x, y)))
+                        freeCells.Add((x, y));
+                }
+            }
+
+            if (freeCells.Count == 0)
+                return false;
+
+            var spawn = freeCells[_rng.Next(freeCells.Count)];
+            player.X = spawn.X;
+            player.Y = spawn.Y;
+            return true;
+        }
+
+
         // ═══════════════════════════════════════
         // 1. 받기 — 검사해서 줄에 세우기만 합니다
         //
@@ -468,13 +499,11 @@ namespace BattleArenaServer
                 //   누구든 남의 ID 를 적어 보낼 수 있습니다.
                 if (s.UdpEndPoint == null)
                 {
+                    if (!TryAssignSpawn(s))
+                        continue;
+
                     s.UdpEndPoint = cmd.From;
-                    Console.WriteLine($"[UDP] {s.Nickname} 주소 등록 : {cmd.From}");
-                }
-                else if (!Equals(s.UdpEndPoint, cmd.From))
-                {
-                    _rejectCount++;
-                    continue;
+                    Console.WriteLine($"[UDP] {s.Nickname} 주소 등록 : {cmd.From} · 시작 ({s.X},{s.Y})");
                 }
 
                 // ── 검사 3 : 지난 번호인가 ──
