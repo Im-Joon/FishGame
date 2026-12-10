@@ -7,25 +7,10 @@ using System.Threading.Tasks;
 
 namespace FishGameServer
 {
-    /// <summary>
-    /// 물고기!!! 게임 서버
-    ///
-    /// ═══════════════════════════════════════════════
-    /// 
-    /// 
-    ///
-    /// 오늘 하는 것:
-    ///   - 서버 열기 (포트 7777)
-    ///   - 클라이언트 접속 받기
-    ///   - 로그인 처리 (닉네임 받고 환영 메시지 보내기)
-    ///   - 입장/퇴장 알림 브로드캐스트
-    ///
-    /// 다음 주에 할 것:
-    ///   - 100명 동시 접속 처리 (async 개선)
-    /// ═══════════════════════════════════════════════
-    /// </summary>
+    /// <summary>서버를 시작하고 TCP 접속과 UDP 입력을 받으며 DB, 방 관리, 저장 큐의 수명을 관리한다.</summary>
     public class GameServer
     {
+        /// <summary>서버를 시작하고 TCP 접속과 UDP 입력을 받으며 DB, 방 관리, 저장 큐의 수명을 관리한다.</summary>
         public static GameServer Instance { get; private set; } = null!;
 
         private const int PORT = 7777;
@@ -40,6 +25,7 @@ namespace FishGameServer
         private readonly System.Diagnostics.Stopwatch _uptime = new();
 
         // ── 8주차 추가 ──
+        /// <summary>경기 저장을 게임 루프 밖에서 처리하고 MySQL 경기 ID로 MongoDB 로그를 연결한 뒤 랭킹을 갱신한다.</summary>
         private readonly SaveQueue _saveQueue = new SaveQueue();
 
         /// <summary>게임 루프 (ClientSession 이 판 정보를 물어볼 때 씀)</summary>
@@ -48,6 +34,7 @@ namespace FishGameServer
         // ConcurrentDictionary : 여러 쓰레드가 동시에 접근해도 안전한 사전
         private readonly ConcurrentDictionary<int, ClientSession> _sessions = new();
 
+        /// <summary>서버를 시작하고 TCP 접속과 UDP 입력을 받으며 DB, 방 관리, 저장 큐의 수명을 관리한다.</summary>
         public GameServer()
         {
             Instance = this;
