@@ -156,6 +156,18 @@ namespace BattleArenaServer
         public int Revision { get; set; }
         public bool Preparing { get; set; }
         public int Seconds { get; set; }
+        public LobbyPlayerPacket[]? Players { get; set; }
+    }
+
+    public sealed class LobbyPlayerPacket
+    {
+        public int Id { get; set; }
+        public string Nickname { get; set; } = "";
+        public float X { get; set; }
+        public float Y { get; set; }
+        public bool Left { get; set; }
+        public int Score { get; set; }
+        public int RespawnMs { get; set; }
     }
 
 }

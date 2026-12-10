@@ -8,11 +8,11 @@ using System.Threading.Tasks;
 namespace BattleArenaServer
 {
     /// <summary>
-    /// 배틀아레나 게임 서버
+    /// 물고기!!! 게임 서버
     ///
     /// ═══════════════════════════════════════════════
-    /// [3주차 — TICKET-002]
-    /// "클라팀이 접속 테스트를 원합니다"
+    /// 
+    /// 
     ///
     /// 오늘 하는 것:
     ///   - 서버 열기 (포트 7777)
@@ -33,14 +33,13 @@ namespace BattleArenaServer
         private Socket? _listenSocket;
         private int _nextPlayerId = 0;
 
-        private GameLoop? _gameLoop;
+        private RoomManager? _rooms;
         private readonly System.Diagnostics.Stopwatch _uptime = new();
 
         // ── 8주차 추가 ──
         private readonly SaveQueue _saveQueue = new SaveQueue();
 
         /// <summary>게임 루프 (ClientSession 이 판 정보를 물어볼 때 씀)</summary>
-        public GameLoop Loop => _gameLoop!;
 
         // 접속 중인 클라이언트 목록
         // ConcurrentDictionary : 여러 쓰레드가 동시에 접근해도 안전한 사전
@@ -126,8 +125,8 @@ namespace BattleArenaServer
             var udpServer = new UdpServer();
             _ = udpServer.StartAsync();
 
-            _gameLoop = new GameLoop(udpServer, _saveQueue);
-            _ = _gameLoop.RunAsync();
+            _rooms = new RoomManager(this, udpServer, _saveQueue);
+            _ = _rooms.RunAsync();
 
             _ = StatsLoopAsync();
             _ = ConsoleCommandLoopAsync();
@@ -167,18 +166,19 @@ namespace BattleArenaServer
             while (true)
             {
                 await Task.Delay(2000);
-                if (_gameLoop == null) continue;
+                if (_rooms == null) continue;
+                RoomManager.RoomStats stats = _rooms.Stats;
 
                 Console.WriteLine(
                     (GameLoop.DefenseOff ? "[방어OFF] " : "") +
                     $"[통계] t={_uptime.Elapsed.TotalSeconds,5:F0}s | " +
                     $"접속 {_sessions.Count,3} | " +
-                    $"틱 {_gameLoop.Tick,6} | " +
-                    $"입력 {_gameLoop.InputCount,7} | " +
-                    $"거부 {_gameLoop.RejectCount,6} | " +
-                    $"폐기 {_gameLoop.DropCount,6} | " +
-                    $"아이템 {_gameLoop.ItemCount,2} | " +
-                    $"{_gameLoop.RoundNo}판 {(_gameLoop.InRound ? "진행" : "휴식")} {_gameLoop.RemainSeconds,2}s | " +
+                    $"틱 {stats.Tick,6} | " +
+                    $"입력 {stats.InputCount,7} | " +
+                    $"거부 {stats.RejectCount,6} | " +
+                    $"폐기 {stats.DropCount,6} | " +
+                    $"아이템 {stats.ItemCount,2} | " +
+                    $"방 {stats.RoomCount} | 매칭 대기 {stats.WaitingCount} | " +
                     $"저장 {_saveQueue.Saved} 실패 {_saveQueue.Failed} 대기 {_saveQueue.Pending}");
             }
         }
@@ -281,8 +281,8 @@ namespace BattleArenaServer
                     string what = e.Type switch
                     {
                         "pickup" => $"{e.Who} 이(가) {(e.Item == "gem" ? "보석" : "코인")} 획득 +{e.Points} ({e.X},{e.Y})",
-                        "lead"   => $"★ {e.Who} 선두! ({e.Score}점)",
-                        _        => $"{e.Type} {e.Who}",
+                        "lead" => $"★ {e.Who} 선두! ({e.Score}점)",
+                        _ => $"{e.Type} {e.Who}",
                     };
                     Console.WriteLine($"  {e.T,5:0.0}s  {what}");
                 }

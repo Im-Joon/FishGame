@@ -30,6 +30,8 @@ namespace BattleArenaServer
         /// 클라이언트가 UDP로 첫 MOVE 패킷을 보내면 그때 채워집니다.
         /// </summary>
         public System.Net.EndPoint? UdpEndPoint { get; set; }
+        private volatile bool _loggedIn;
+        internal bool IsLoggedIn => _loggedIn;
 
         /// <summary>
         /// 마지막으로 받은 시퀀스 번호
@@ -170,6 +172,7 @@ namespace BattleArenaServer
         /// </summary>
         private async Task HandleLoginAsync(string json)
         {
+            if (IsLoggedIn) return;
             LoginPacket? login = JsonConvert.DeserializeObject<LoginPacket>(json);
             if (login == null) return;
 
@@ -242,6 +245,7 @@ namespace BattleArenaServer
 
             Console.WriteLine($"[로그인] {Nickname} (접속번호 {PlayerId} · DB id {DbPlayerId})");
 
+            _loggedIn = true;
             // 1. 본인에게 환영 메시지
             await SendAsync(new WelcomePacket
             {
@@ -250,9 +254,6 @@ namespace BattleArenaServer
                 Nickname = Nickname,
                 BestScore = BestScore,
             });
-
-            // 판이 진행 중이면 남은 시간을 알려 줍니다
-            await GameServer.Instance.Loop.SendRoundInfoAsync(this);
 
             // 2. 다른 사람들에게 입장 알림
             GameServer.Instance.Broadcast(new NoticePacket
