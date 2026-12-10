@@ -28,6 +28,8 @@ namespace FishGameServer
         public const int ROUND_LOBBY = 42;
         public const int JOIN_BY_NICKNAME = 43;
         public const int ROOM_JOIN_RESULT = 44;
+        public const int MATCH_HISTORY_REQUEST = 45;
+        public const int MATCH_HISTORY_RESULT = 46;
     }
 
     /// <summary>
@@ -209,5 +211,31 @@ namespace FishGameServer
         public bool Success { get; set; }
         public int RoomId { get; set; }
         public string Message { get; set; } = "";
+    }
+
+    public sealed class MatchHistoryRequestPacket
+    {
+        public int Type { get; set; } = PacketType.MATCH_HISTORY_REQUEST;
+        public int RequestId { get; set; }
+    }
+
+    public sealed class MatchHistoryResultPacket
+    {
+        public int Type { get; set; } = PacketType.MATCH_HISTORY_RESULT;
+        public int RequestId { get; set; }
+        public string Error { get; set; } = "";
+        public MatchHistoryEntry[] Entries { get; set; } = System.Array.Empty<MatchHistoryEntry>();
+    }
+
+    public sealed class MatchHistoryEntry
+    {
+        public long MatchId { get; set; }
+        public string EndedAt { get; set; } = "";
+        public int Ranking { get; set; }
+        public int Score { get; set; }
+        public int Kills { get; set; }
+        public int Deaths { get; set; }
+        public int MaxScore { get; set; }
+        public int FoodCount { get; set; }
     }
 }

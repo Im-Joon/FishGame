@@ -182,6 +182,12 @@ namespace FishGameServer
                     await HandleLoginAsync(json);
                     break;
 
+                case PacketType.MATCH_HISTORY_REQUEST:
+                    var historyRequest = JsonConvert.DeserializeObject<MatchHistoryRequestPacket>(json);
+                    if (historyRequest != null)
+                        await SendMatchHistoryAsync(historyRequest.RequestId);
+                    break;
+
                 case PacketType.JOIN_BY_NICKNAME:
                     var request = JsonConvert.DeserializeObject<JoinByNicknamePacket>(json);
                     if (request != null && IsLoggedIn)
@@ -192,6 +198,32 @@ namespace FishGameServer
                     Console.WriteLine($"[경고] 모르는 패킷 타입: {type}");
                     break;
             }
+        }
+
+        private async Task SendMatchHistoryAsync(int requestId)
+        {
+            if (!IsLoggedIn || DbPlayerId <= 0)
+            {
+                await SendAsync(new MatchHistoryResultPacket
+                {
+                    RequestId = requestId,
+                    Error = "Sign in to see match history."
+                });
+                return;
+            }
+
+            var result = new MatchHistoryResultPacket { RequestId = requestId };
+            try
+            {
+                result.Entries = await MatchRepository.GetRecentForPlayerAsync(DbPlayerId);
+            }
+            catch (MySqlConnector.MySqlException ex)
+            {
+                Console.WriteLine($"[DB] Match history failed ({ex.Number})");
+                result.Error = "Could not load match history.";
+            }
+
+            await SendAsync(result);
         }
 
         private async Task HandleRegisterAsync(string json)

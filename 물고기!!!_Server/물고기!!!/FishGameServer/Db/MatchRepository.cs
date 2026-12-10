@@ -71,6 +71,38 @@ namespace FishGameServer
     /// </summary>
     public static class MatchRepository
     {
+        /// <summary>인증된 참가자의 최근 경기 20개를 조회합니다.</summary>
+        public static async Task<MatchHistoryEntry[]> GetRecentForPlayerAsync(int playerId)
+        {
+            await using MySqlConnection connection = await Db.OpenAsync();
+            await using var command = new MySqlCommand(
+                "SELECT m.id, COALESCE(m.ended_at, m.started_at) AS played_at, " +
+                "r.ranking, r.score, COALESCE(r.kills, -1), COALESCE(r.deaths, -1), " +
+                "COALESCE(r.max_score, -1), COALESCE(r.food_count, r.coins + r.gems) " +
+                "FROM match_results r JOIN matches m ON m.id = r.match_id " +
+                "WHERE r.player_id = @playerId ORDER BY played_at DESC, m.id DESC LIMIT 20",
+                connection);
+            command.Parameters.AddWithValue("@playerId", playerId);
+
+            var entries = new List<MatchHistoryEntry>();
+            await using MySqlDataReader rows = await command.ExecuteReaderAsync();
+            while (await rows.ReadAsync())
+            {
+                entries.Add(new MatchHistoryEntry
+                {
+                    MatchId = rows.GetInt64(0),
+                    EndedAt = rows.GetDateTime(1).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                    Ranking = rows.GetInt32(2),
+                    Score = rows.GetInt32(3),
+                    Kills = rows.GetInt32(4),
+                    Deaths = rows.GetInt32(5),
+                    MaxScore = rows.GetInt32(6),
+                    FoodCount = rows.GetInt32(7)
+                });
+            }
+            return entries.ToArray();
+        }
+
         /// <summary>판 하나를 저장하고 새 판 번호(matches.id)를 돌려줍니다</summary>
         public static async Task<long> SaveAsync(MatchRecord match)
         {
