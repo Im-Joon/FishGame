@@ -250,9 +250,7 @@ namespace FishGameServer
             if (_members.Count >= RoomManager.RoomCapacity || !TryAssignSpawn(player, 0))
                 return false;
 
-            player.Score = 0;
-            player.Coins = 0;
-            player.Gems = 0;
+            player.ResetRoundStats();
             player.RespawnAt = 0;
             player.FacingLeft = false;
             player.DirectionX = 0;
@@ -387,11 +385,9 @@ namespace FishGameServer
             _leader = "";
             foreach (var s in sessions)
             {
-                s.Score = 0;
+                s.ResetRoundStats();
                 if (!s.IsAlive && TryAssignSpawn(s))
                     s.RespawnAt = 0;
-                s.Coins = 0;
-                s.Gems = 0;
             }
 
             Console.WriteLine($"[방 {RoomId}] {_roundNo}판 시작 ({RoundSeconds}초)");
@@ -464,6 +460,10 @@ namespace FishGameServer
                     Ranking = i + 1,
                     Coins = s.Coins,
                     Gems = s.Gems,
+                    Kills = s.Kills,
+                    Deaths = s.Deaths,
+                    MaxScore = s.MaxScore,
+                    FoodCount = s.FoodCount,
                 });
             }
 
@@ -649,6 +649,8 @@ namespace FishGameServer
                         continue;
 
                     eater.Score += victim.Score;
+                    eater.Kills++;
+                    victim.Deaths++;
                     victim.Score = 1;
                     victim.RespawnAt = now + RespawnSeconds * Stopwatch.Frequency;
                     scoreChanged = true;

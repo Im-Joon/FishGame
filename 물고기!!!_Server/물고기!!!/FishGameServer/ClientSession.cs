@@ -69,7 +69,32 @@ namespace FishGameServer
         /// 이 값도 서버만 바꿉니다.
         /// 클라이언트는 결과를 받아서 보여주기만 합니다.
         /// </summary>
-        public int Score { get; set; }
+        private int _score;
+
+        public int Score
+        {
+            get => _score;
+            set
+            {
+                _score = value;
+                MaxScore = Math.Max(MaxScore, value);
+            }
+        }
+
+        public int Kills { get; set; }
+        public int Deaths { get; set; }
+        public int MaxScore { get; private set; }
+        public int FoodCount => Coins + Gems;
+
+        internal void ResetRoundStats()
+        {
+            Score = 0;
+            Kills = 0;
+            Deaths = 0;
+            MaxScore = 0;
+            Coins = 0;
+            Gems = 0;
+        }
 
         // ── 8주차 추가 ──
 

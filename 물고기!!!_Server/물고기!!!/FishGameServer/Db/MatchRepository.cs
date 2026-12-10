@@ -8,24 +8,28 @@ namespace FishGameServer
     /// <summary>판 결과 중 한 사람 몫 (match_results 한 줄)</summary>
     public class MatchEntry
     {
-        public int    PlayerId { get; set; }   // ★ DB 의 players.id (접속 번호 PlayerId 가 아님)
+        public int PlayerId { get; set; }   // ★ DB 의 players.id (접속 번호 PlayerId 가 아님)
         public string Nickname { get; set; } = "";
-        public int    Score    { get; set; }
-        public int    Ranking  { get; set; }
-        public int    Coins    { get; set; }
-        public int    Gems     { get; set; }
+        public int Score { get; set; }
+        public int Ranking { get; set; }
+        public int Coins { get; set; }
+        public int Gems { get; set; }
+        public int Kills { get; set; }
+        public int Deaths { get; set; }
+        public int MaxScore { get; set; }
+        public int FoodCount { get; set; }
     }
 
     /// <summary>판 하나 (matches 한 줄 + match_results 여러 줄)</summary>
     public class MatchRecord
     {
-        public int              RoundNo   { get; set; }
-        public DateTime         StartedAt { get; set; }
-        public DateTime         EndedAt   { get; set; }
-        public List<MatchEntry> Entries   { get; set; } = new List<MatchEntry>();
+        public int RoundNo { get; set; }
+        public DateTime StartedAt { get; set; }
+        public DateTime EndedAt { get; set; }
+        public List<MatchEntry> Entries { get; set; } = new List<MatchEntry>();
 
         /// <summary>[10주차] 판 안에서 일어난 일 (MongoDB 판 로그로 저장. MySQL 에는 안 넣음)</summary>
-        public List<RoundEvent> Events    { get; set; } = new List<RoundEvent>();
+        public List<RoundEvent> Events { get; set; } = new List<RoundEvent>();
     }
 
     /// <summary>
@@ -39,14 +43,14 @@ namespace FishGameServer
     /// </summary>
     public class RoundEvent
     {
-        public double  T      { get; set; }          // 판 시작부터 몇 초
-        public string  Type   { get; set; } = "";    // "pickup" · "lead"
-        public string  Who    { get; set; } = "";
-        public string? Item   { get; set; }          // pickup : "coin" · "gem"
-        public int?    Points { get; set; }          // pickup
-        public int?    X      { get; set; }          // pickup
-        public int?    Y      { get; set; }          // pickup
-        public int?    Score  { get; set; }          // lead : 그때 점수
+        public double T { get; set; }          // 판 시작부터 몇 초
+        public string Type { get; set; } = "";    // "pickup" · "lead"
+        public string Who { get; set; } = "";
+        public string? Item { get; set; }          // pickup : "coin" · "gem"
+        public int? Points { get; set; }          // pickup
+        public int? X { get; set; }          // pickup
+        public int? Y { get; set; }          // pickup
+        public int? Score { get; set; }          // lead : 그때 점수
     }
 
     /// <summary>
@@ -84,8 +88,7 @@ namespace FishGameServer
             //        → long matchId = cmd.LastInsertedId;
             //
             //   ② foreach (var e in match.Entries)
-            //        INSERT INTO match_results (match_id, player_id, score, ranking, coins, gems)
-            //        VALUES (@m, @p, @s, @r, @c, @g)
+            //        참가자 UID와 점수, 순위, 먹이·포식 통계를 match_results에 넣습니다.
             //
             //   ③   UPDATE players SET
             //          total_score  = total_score + @s,
@@ -105,7 +108,7 @@ namespace FishGameServer
                 await using var insertMatch = new MySqlCommand(
                     "INSERT INTO matches (started_at, ended_at) VALUES (@start, @end)", conn, tx);
                 insertMatch.Parameters.AddWithValue("@start", match.StartedAt);
-                insertMatch.Parameters.AddWithValue("@end",   match.EndedAt);
+                insertMatch.Parameters.AddWithValue("@end", match.EndedAt);
                 await insertMatch.ExecuteNonQueryAsync();
 
                 long matchId = insertMatch.LastInsertedId;
@@ -114,14 +117,19 @@ namespace FishGameServer
                 {
                     // ② 결과 한 줄
                     await using var insertResult = new MySqlCommand(
-                        "INSERT INTO match_results (match_id, player_id, score, ranking, coins, gems) " +
-                        "VALUES (@m, @p, @s, @r, @c, @g)", conn, tx);
+                        "INSERT INTO match_results (match_id, player_id, score, ranking, coins, gems, " +
+                        "kills, deaths, max_score, food_count) " +
+                        "VALUES (@m, @p, @s, @r, @c, @g, @kills, @deaths, @maxScore, @foodCount)", conn, tx);
                     insertResult.Parameters.AddWithValue("@m", matchId);
                     insertResult.Parameters.AddWithValue("@p", e.PlayerId);
                     insertResult.Parameters.AddWithValue("@s", e.Score);
                     insertResult.Parameters.AddWithValue("@r", e.Ranking);
                     insertResult.Parameters.AddWithValue("@c", e.Coins);
                     insertResult.Parameters.AddWithValue("@g", e.Gems);
+                    insertResult.Parameters.AddWithValue("@kills", e.Kills);
+                    insertResult.Parameters.AddWithValue("@deaths", e.Deaths);
+                    insertResult.Parameters.AddWithValue("@maxScore", e.MaxScore);
+                    insertResult.Parameters.AddWithValue("@foodCount", e.FoodCount);
                     await insertResult.ExecuteNonQueryAsync();
 
                     // ③ 통계
