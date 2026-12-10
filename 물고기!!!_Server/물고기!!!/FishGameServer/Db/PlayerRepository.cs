@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using MySqlConnector;
 
-namespace BattleArenaServer
+namespace FishGameServer
 {
     /// <summary>
     /// players 테이블의 한 줄

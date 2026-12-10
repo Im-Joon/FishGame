@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace BattleArenaServer
+namespace FishGameServer
 {
     /// <summary>맵에 떨어져 있는 아이템 하나</summary>
     public class Item
@@ -154,7 +154,7 @@ namespace BattleArenaServer
         ///  ★ 소스를 주석 처리하지 마세요.
         ///    실행할 때 --nodefense 를 붙이면 됩니다.
         ///
-        ///      BattleArenaServer.exe --nodefense
+        ///      FishGameServer.exe --nodefense
         ///
         ///    Visual Studio 에서는
         ///      프로젝트 속성 → 디버그 → 명령줄 인수 에 --nodefense

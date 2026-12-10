@@ -5,7 +5,7 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace BattleArenaServer
+namespace FishGameServer
 {
     /// <summary>
     /// 물고기!!! 게임 서버

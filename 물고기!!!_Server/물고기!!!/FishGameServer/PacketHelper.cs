@@ -4,7 +4,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 
-namespace BattleArenaServer
+namespace FishGameServer
 {
     /// <summary>
     /// 패킷 송수신 도우미

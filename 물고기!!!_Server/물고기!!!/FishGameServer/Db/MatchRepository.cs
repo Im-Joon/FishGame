@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using MySqlConnector;
 
-namespace BattleArenaServer
+namespace FishGameServer
 {
     /// <summary>판 결과 중 한 사람 몫 (match_results 한 줄)</summary>
     public class MatchEntry

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
-namespace BattleArenaServer
+namespace FishGameServer
 {
     /// <summary>한 틱 루프에서 방 배정과 UDP 입력 전달을 처리합니다.</summary>
     internal sealed class RoomManager

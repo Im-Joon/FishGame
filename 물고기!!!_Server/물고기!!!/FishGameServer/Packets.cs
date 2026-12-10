@@ -1,4 +1,4 @@
-namespace BattleArenaServer
+namespace FishGameServer
 {
     /// <summary>TCP 패킷 종류</summary>
     public static class PacketType
