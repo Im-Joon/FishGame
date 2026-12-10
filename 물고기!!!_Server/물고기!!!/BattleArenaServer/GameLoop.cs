@@ -81,11 +81,8 @@ namespace BattleArenaServer
         /// <summary>틱 간격 (33ms ≒ 초당 30번)</summary>
         private const int TICK_MS = 33;
 
-        /// <summary>몇 틱마다 아이템을 하나 뿌릴지 (60틱 ≒ 2초)</summary>
-        private const int SPAWN_TICKS = 60;
-
         /// <summary>맵에 동시에 존재할 수 있는 아이템 수</summary>
-        private const int MAX_ITEMS = 8;
+        private const int MAX_ITEMS = 22;
 
         /// <summary>아이템을 주울 수 있는 거리 (0이면 같은 칸만)</summary>
         private const int PICK_RANGE = 1;
@@ -258,8 +255,10 @@ namespace BattleArenaServer
                 // 3. 게임 로직 — 판이 진행 중일 때만
                 if (_inRound)
                 {
-                    if (_tick % SPAWN_TICKS == 0) SpawnItem();
                     await CheckPickupsAsync(sessions);
+
+                    if (_inRound)
+                        FillItems(sessions);
                 }
 
                 // 4. 알리기
@@ -622,20 +621,52 @@ namespace BattleArenaServer
         // ═══════════════════════════════════════
         // 3. 아이템
         // ═══════════════════════════════════════
-        private void SpawnItem()
+        private void FillItems(List<ClientSession> sessions)
         {
-            if (_items.Count >= MAX_ITEMS) return;
+            if (_items.Count >= MAX_ITEMS)
+                return;
 
-            // 틱 루프 안에서만 증가시키므로 Interlocked 가 필요 없습니다
-            int id = ++_nextItemId;
+            var blocked = new HashSet<(int X, int Y)>();
+            foreach (var item in _items.Values)
+                blocked.Add((item.X, item.Y));
 
-            _items[id] = new Item
+            foreach (var player in sessions)
             {
-                Id   = id,
-                X    = _rng.Next(0, MAP_W),
-                Y    = _rng.Next(0, MAP_H),
-                Type = _rng.Next(100) < GEM_PERCENT ? 1 : 0,
-            };
+                if (player.UdpEndPoint == null)
+                    continue;
+
+                for (int dy = -PICK_RANGE; dy <= PICK_RANGE; dy++)
+                {
+                    for (int dx = -PICK_RANGE; dx <= PICK_RANGE; dx++)
+                        blocked.Add((player.X + dx, player.Y + dy));
+                }
+            }
+
+            var freeCells = new List<(int X, int Y)>();
+            for (int y = 0; y < MAP_H; y++)
+            {
+                for (int x = 0; x < MAP_W; x++)
+                {
+                    if (!blocked.Contains((x, y)))
+                        freeCells.Add((x, y));
+                }
+            }
+
+            while (_items.Count < MAX_ITEMS && freeCells.Count > 0)
+            {
+                int index = _rng.Next(freeCells.Count);
+                var cell = freeCells[index];
+                freeCells.RemoveAt(index);
+
+                int id = ++_nextItemId;
+                _items[id] = new Item
+                {
+                    Id = id,
+                    X = cell.X,
+                    Y = cell.Y,
+                    Type = _rng.Next(100) < GEM_PERCENT ? 1 : 0,
+                };
+            }
         }
 
         private async Task CheckPickupsAsync(List<ClientSession> sessions)
