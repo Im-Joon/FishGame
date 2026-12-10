@@ -12,7 +12,7 @@ namespace FishGameServer
     ///
     ///  ── 키 하나에 전체 랭킹 ──
     ///
-    ///    키      ba:rank:best          (게임:용도:종류 — 콜론으로 나누는 게 관례)
+    ///    키      fish:rank:best          (게임:용도:종류 — 콜론으로 나누는 게 관례)
     ///    멤버    닉네임                 (이 게임은 닉네임 = 계정, 바뀌지 않음)
     ///    점수    최고 점수
     ///
@@ -23,11 +23,11 @@ namespace FishGameServer
     ///
     ///    Redis 명령                              C#
     ///    ─────────────────────────────────────   ──────────────────────────────────────────
-    ///    ZADD ba:rank:best 23 홍길동             SortedSetAddAsync(키, 닉, 점수)
-    ///    ZREVRANGE ba:rank:best 0 9 WITHSCORES   SortedSetRangeByRankWithScoresAsync(키, 0, 9, Order.Descending)
-    ///    ZREVRANK ba:rank:best 홍길동            SortedSetRankAsync(키, 닉, Order.Descending)
-    ///    ZSCORE ba:rank:best 홍길동              SortedSetScoreAsync(키, 닉)
-    ///    ZCARD ba:rank:best                      SortedSetLengthAsync(키)
+    ///    ZADD fish:rank:best 23 홍길동             SortedSetAddAsync(키, 닉, 점수)
+    ///    ZREVRANGE fish:rank:best 0 9 WITHSCORES   SortedSetRangeByRankWithScoresAsync(키, 0, 9, Order.Descending)
+    ///    ZREVRANK fish:rank:best 홍길동            SortedSetRankAsync(키, 닉, Order.Descending)
+    ///    ZSCORE fish:rank:best 홍길동              SortedSetScoreAsync(키, 닉)
+    ///    ZCARD fish:rank:best                      SortedSetLengthAsync(키)
     ///
     ///  ── 원본은 MySQL ──
     ///
@@ -37,13 +37,13 @@ namespace FishGameServer
     /// </summary>
     public static class RankingCache
     {
-        public const string KEY = "ba:rank:best";
+        public const string KEY = "fish:rank:best";
 
         public class Entry
         {
-            public int    Rank     { get; set; }
+            public int Rank { get; set; }
             public string Nickname { get; set; } = "";
-            public int    Score    { get; set; }
+            public int Score { get; set; }
         }
 
         /// <summary>
@@ -65,8 +65,8 @@ namespace FishGameServer
             // ═══════════════════════════════════════
             // [9주차 TODO 2 · 완성] 최고 점수 갱신
             //
-            //   Redis   ZSCORE ba:rank:best 닉네임          → 지금 점수 (없으면 nil)
-            //           (더 크면) ZADD ba:rank:best 점수 닉네임
+            //   Redis   ZSCORE fish:rank:best 닉네임          → 지금 점수 (없으면 nil)
+            //           (더 크면) ZADD fish:rank:best 점수 닉네임
             //
             //   C#      double? now = await RedisCache.Db0.SortedSetScoreAsync(KEY, nickname);
             //           if (now == null || score > now.Value)
@@ -95,7 +95,7 @@ namespace FishGameServer
             // ═══════════════════════════════════════
             // [9주차 TODO 3 · 완성] TOP N
             //
-            //   Redis   ZREVRANGE ba:rank:best 0 (n-1) WITHSCORES
+            //   Redis   ZREVRANGE fish:rank:best 0 (n-1) WITHSCORES
             //   C#      SortedSetRangeByRankWithScoresAsync(KEY, 0, n - 1, Order.Descending)
             //
             //   돌려받는 것 : SortedSetEntry[]   — e.Element (멤버, RedisValue) · e.Score (double)
@@ -112,9 +112,9 @@ namespace FishGameServer
             {
                 list.Add(new Entry
                 {
-                    Rank     = i + 1,
+                    Rank = i + 1,
                     Nickname = rows[i].Element.ToString(),
-                    Score    = (int)rows[i].Score,
+                    Score = (int)rows[i].Score,
                 });
             }
             return list;
@@ -131,7 +131,7 @@ namespace FishGameServer
             // ═══════════════════════════════════════
             // [9주차 TODO 4 · 완성] 내 순위
             //
-            //   Redis   ZREVRANK ba:rank:best 닉네임
+            //   Redis   ZREVRANK fish:rank:best 닉네임
             //   C#      long? r = await SortedSetRankAsync(KEY, nickname, Order.Descending);
             //
             //   r 이 null 이면 null, 아니면 (int)r + 1

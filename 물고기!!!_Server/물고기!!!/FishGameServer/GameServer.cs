@@ -440,7 +440,7 @@ namespace FishGameServer
             Console.WriteLine("║      물고기!!! 게임 서버            ║");
             Console.WriteLine("║      동양게임즈 서버개발팀           ║");
             Console.WriteLine("╠════════════════════════════════════╣");
-            Console.WriteLine("║  TICKET-061  판 기록이 남는다       ║");
+            Console.WriteLine("║  TICKET-100  기말과제프로젝트       ║");
             Console.WriteLine("║  TCP 7777 (로그인) + UDP 7778 (조작) ║");
             Console.WriteLine("╚════════════════════════════════════╝");
             Console.ResetColor();

@@ -181,17 +181,7 @@ namespace FishGameServer
 
             try
             {
-                // ═══════════════════════════════════════
-                // [9주차 TODO 6 · 완성] 판 결과로 Redis 랭킹 갱신
-                //
-                //   참가자마다 (e.PlayerId == 0 인 손님은 건너뜀 — DB 에 없는 사람)
-                //     1. bool newBest = RankingCache.UpdateBestAsync(e.Nickname, e.Score)
-                //     2. int? rank = RankingCache.RankOfAsync(e.Nickname)
-                //     3. 접속 중이면 본인에게 알려 주기
-                //          GameServer.Instance.FindSessionByDbId(e.PlayerId)
-                //          ChatEchoPacket { Nickname = "랭킹", Message = "전체 3위 (최고 40점 · 새 기록!)" }
-                //   마지막에 서버 로그 : "[랭킹] 3판 반영 — 홍길동 2위 · 김철수 5위"
-                // ═══════════════════════════════════════
+               
                 var log = new System.Text.StringBuilder();
 
                 foreach (MatchEntry e in m.Entries)

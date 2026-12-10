@@ -30,6 +30,8 @@ namespace FishGameServer
         public const int ROOM_JOIN_RESULT = 44;
         public const int MATCH_HISTORY_REQUEST = 45;
         public const int MATCH_HISTORY_RESULT = 46;
+        public const int GLOBAL_RANKING_REQUEST = 47;
+        public const int GLOBAL_RANKING_RESULT = 48;
     }
 
     /// <summary>
@@ -237,5 +239,22 @@ namespace FishGameServer
         public int Deaths { get; set; }
         public int MaxScore { get; set; }
         public int FoodCount { get; set; }
+    }
+
+    public sealed class GlobalRankingRequestPacket
+    {
+        public int Type { get; set; } = PacketType.GLOBAL_RANKING_REQUEST;
+        public int RequestId { get; set; }
+    }
+
+    public sealed class GlobalRankingResultPacket
+    {
+        public int Type { get; set; } = PacketType.GLOBAL_RANKING_RESULT;
+        public int RequestId { get; set; }
+        public string Error { get; set; } = "";
+        public int SelfRank { get; set; }
+        public int SelfScore { get; set; }
+        public string SelfNickname { get; set; } = "";
+        public RankingCache.Entry[] Entries { get; set; } = System.Array.Empty<RankingCache.Entry>();
     }
 }

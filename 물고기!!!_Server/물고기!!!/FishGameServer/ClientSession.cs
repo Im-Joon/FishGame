@@ -182,6 +182,12 @@ namespace FishGameServer
                     await HandleLoginAsync(json);
                     break;
 
+                case PacketType.GLOBAL_RANKING_REQUEST:
+                    var rankingRequest = JsonConvert.DeserializeObject<GlobalRankingRequestPacket>(json);
+                    if (rankingRequest != null)
+                        await SendGlobalRankingAsync(rankingRequest.RequestId);
+                    break;
+
                 case PacketType.MATCH_HISTORY_REQUEST:
                     var historyRequest = JsonConvert.DeserializeObject<MatchHistoryRequestPacket>(json);
                     if (historyRequest != null)
@@ -198,6 +204,54 @@ namespace FishGameServer
                     Console.WriteLine($"[경고] 모르는 패킷 타입: {type}");
                     break;
             }
+        }
+
+        private async Task SendGlobalRankingAsync(int requestId)
+        {
+            var result = new GlobalRankingResultPacket { RequestId = requestId };
+            if (!IsLoggedIn || DbPlayerId <= 0)
+            {
+                result.Error = "Sign in to see the global ranking.";
+            }
+            else if (!RedisCache.IsAvailable)
+            {
+                result.Error = "Redis ranking is unavailable.";
+            }
+            else
+            {
+                try
+                {
+                    var top = await RankingCache.TopAsync(10);
+                    result.Entries = top.ToArray();
+                    result.SelfNickname = Nickname;
+
+                    RankingCache.Entry? own = top.Find(entry => string.Equals(entry.Nickname, Nickname, StringComparison.Ordinal));
+                    if (own != null)
+                    {
+                        result.SelfRank = own.Rank;
+                        result.SelfScore = own.Score;
+                    }
+                    else
+                    {
+                        int? rank = await RankingCache.RankOfAsync(Nickname);
+                        if (rank.HasValue)
+                        {
+                            double? best = await RedisCache.Db0.SortedSetScoreAsync(RankingCache.KEY, Nickname);
+                            if (best.HasValue)
+                            {
+                                result.SelfRank = rank.Value;
+                                result.SelfScore = (int)best.Value;
+                            }
+                        }
+                    }
+                }
+                catch (StackExchange.Redis.RedisException ex)
+                {
+                    Console.WriteLine($"[랭킹] Redis 조회 실패: {ex.GetType().Name}");
+                    result.Error = "Could not load the global ranking.";
+                }
+            }
+            await SendAsync(result);
         }
 
         private async Task SendMatchHistoryAsync(int requestId)
