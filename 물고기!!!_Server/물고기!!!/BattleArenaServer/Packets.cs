@@ -24,6 +24,8 @@ namespace BattleArenaServer
         public const int ROUND_START = 40;   // 판 시작 — 남은 시간
         public const int ROUND_END = 41;   // 판 끝   — 최종 순위
         public const int ROUND_LOBBY = 42;
+        public const int JOIN_BY_NICKNAME = 43;
+        public const int ROOM_JOIN_RESULT = 44;
     }
 
     /// <summary>
@@ -57,6 +59,7 @@ namespace BattleArenaServer
 
     public class LoginPacket
     {
+        public string? TargetNickname { get; set; }
         public int Type { get; set; } = PacketType.LOGIN;
         public string Nickname { get; set; } = "";
     }
@@ -117,6 +120,7 @@ namespace BattleArenaServer
     /// </summary>
     public class ScorePacket
     {
+        public int RoomId { get; set; }
         public int Type { get; set; } = PacketType.SCORE;
         public string Board { get; set; } = "";
     }
@@ -128,6 +132,7 @@ namespace BattleArenaServer
     /// <summary>판 시작 (중간에 들어온 사람에게는 남은 시간으로 보냅니다)</summary>
     public class RoundStartPacket
     {
+        public int RoomId { get; set; }
         public int Revision { get; set; }
         public int Type { get; set; } = PacketType.ROUND_START;
         public int RoundNo { get; set; }
@@ -142,6 +147,7 @@ namespace BattleArenaServer
     /// </summary>
     public class RoundEndPacket
     {
+        public int RoomId { get; set; }
         public int Revision { get; set; }
         public int Type { get; set; } = PacketType.ROUND_END;
         public int RoundNo { get; set; }
@@ -151,6 +157,7 @@ namespace BattleArenaServer
 
     public class RoundLobbyPacket
     {
+        public int RoomId { get; set; }
         public int Type { get; set; } = PacketType.ROUND_LOBBY;
         public int RoundNo { get; set; }
         public int Revision { get; set; }
@@ -170,4 +177,18 @@ namespace BattleArenaServer
         public int RespawnMs { get; set; }
     }
 
+
+    public sealed class JoinByNicknamePacket
+    {
+        public int Type { get; set; } = PacketType.JOIN_BY_NICKNAME;
+        public string Nickname { get; set; } = "";
+    }
+
+    public sealed class RoomJoinResultPacket
+    {
+        public int Type { get; set; } = PacketType.ROOM_JOIN_RESULT;
+        public bool Success { get; set; }
+        public int RoomId { get; set; }
+        public string Message { get; set; } = "";
+    }
 }

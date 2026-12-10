@@ -34,6 +34,9 @@ namespace BattleArenaServer
         private int _nextPlayerId = 0;
 
         private RoomManager? _rooms;
+
+        internal void RequestRoomJoin(ClientSession player, string nickname)
+            => _rooms?.RequestJoin(player, nickname);
         private readonly System.Diagnostics.Stopwatch _uptime = new();
 
         // ── 8주차 추가 ──

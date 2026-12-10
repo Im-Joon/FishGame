@@ -32,6 +32,7 @@ namespace BattleArenaServer
         public System.Net.EndPoint? UdpEndPoint { get; set; }
         private volatile bool _loggedIn;
         internal bool IsLoggedIn => _loggedIn;
+        internal string EntryTargetNickname { get; private set; } = "";
 
         /// <summary>
         /// 마지막으로 받은 시퀀스 번호
@@ -154,6 +155,12 @@ namespace BattleArenaServer
                     await HandleLoginAsync(json);
                     break;
 
+                case PacketType.JOIN_BY_NICKNAME:
+                    var request = JsonConvert.DeserializeObject<JoinByNicknamePacket>(json);
+                    if (request != null && IsLoggedIn)
+                        GameServer.Instance.RequestRoomJoin(this, request.Nickname);
+                    break;
+
                 default:
                     Console.WriteLine($"[경고] 모르는 패킷 타입: {type}");
                     break;
@@ -245,6 +252,7 @@ namespace BattleArenaServer
 
             Console.WriteLine($"[로그인] {Nickname} (접속번호 {PlayerId} · DB id {DbPlayerId})");
 
+            EntryTargetNickname = (login.TargetNickname ?? "").Trim();
             _loggedIn = true;
             // 1. 본인에게 환영 메시지
             await SendAsync(new WelcomePacket
@@ -329,17 +337,23 @@ namespace BattleArenaServer
             }
         }
 
+        private readonly System.Threading.SemaphoreSlim _sendGate = new(1, 1);
+
         public async Task SendAsync(object packet)
         {
-            if (!_isConnected) return;
-
+            await _sendGate.WaitAsync();
             try
             {
-                await PacketHelper.SendAsync(_socket, packet);
+                if (_isConnected)
+                    await PacketHelper.SendAsync(_socket, packet);
             }
             catch
             {
                 Disconnect();
+            }
+            finally
+            {
+                _sendGate.Release();
             }
         }
 

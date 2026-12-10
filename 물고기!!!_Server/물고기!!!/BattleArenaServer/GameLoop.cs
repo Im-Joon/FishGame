@@ -247,13 +247,26 @@ namespace BattleArenaServer
         // ═══════════════════════════════════════
         internal bool TryJoin(ClientSession player)
         {
-            if (_members.Count >= RoomManager.RoomCapacity || !TryAssignSpawn(player))
+            if (_members.Count >= RoomManager.RoomCapacity || !TryAssignSpawn(player, 0))
                 return false;
 
+            player.Score = 0;
+            player.Coins = 0;
+            player.Gems = 0;
+            player.RespawnAt = 0;
+            player.FacingLeft = false;
+            player.DirectionX = 0;
+            player.DirectionY = 0;
+            player.LastDirectionTick = 0;
             _members.Add(player);
+            return true;
+        }
+
+        internal void SendAdmission(ClientSession player, string message)
+        {
+            _ = player.SendAsync(new RoomJoinResultPacket { Success = true, RoomId = RoomId, Message = message });
             _ = player.SendAsync(CreatePhasePacket(_roundStatus));
             _ = BroadcastScoreAsync(_members);
-            return true;
         }
 
         internal void RemoveMember(int playerId)
@@ -341,8 +354,11 @@ namespace BattleArenaServer
         private object CreatePhasePacket(RoundStatus state)
         {
             object packet = state.ToPacket();
+            if (packet is RoundStartPacket start) start.RoomId = RoomId;
+            if (packet is RoundEndPacket end) end.RoomId = RoomId;
             if (packet is RoundLobbyPacket lobby)
             {
+                lobby.RoomId = RoomId;
                 long now = Stopwatch.GetTimestamp();
                 lobby.Players = _members.ConvertAll(player => new LobbyPlayerPacket
                 {
@@ -499,11 +515,11 @@ namespace BattleArenaServer
         /// <summary>통계 출력용 — 지금 판의 남은 시간</summary>
         public int RemainSeconds => _roundStatus.RemainingSeconds;
 
-        private bool TryAssignSpawn(ClientSession player)
+        private bool TryAssignSpawn(ClientSession player, int? spawnScore = null)
         {
             var active = _members.FindAll(other =>
                 other != player && other.UdpEndPoint != null && other.IsAlive);
-            float scale = FishRules.ScaleForScore(player.Score);
+            float scale = FishRules.ScaleForScore(spawnScore ?? player.Score);
             var freeCells = new List<(int X, int Y)>();
             for (int y = 0; y < MAP_H; y++)
             {
@@ -790,7 +806,7 @@ namespace BattleArenaServer
                 sb.Append($"{s.PlayerId},{s.Nickname},{s.Score}");
             }
 
-            BroadcastToRoom(new ScorePacket { Board = sb.ToString() });
+            BroadcastToRoom(new ScorePacket { RoomId = RoomId, Board = sb.ToString() });
             return Task.CompletedTask;
         }
 
@@ -826,7 +842,7 @@ namespace BattleArenaServer
             if (!any) return;
 
             // ITEMS|아이템id,x,y,종류|...      (8주차 : 종류 추가 — 0 코인, 1 보석)
-            var items = new StringBuilder(UdpPacket.ITEMS);
+            var items = new StringBuilder($"{UdpPacket.ITEMS}|ROOM={RoomId}");
             foreach (var it in _items.Values)
                 items.Append($"|{it.Id},{it.X},{it.Y},{it.Type}");
 
@@ -837,7 +853,7 @@ namespace BattleArenaServer
             {
                 if (s.UdpEndPoint == null) continue;
 
-                string stateMsg = $"{UdpPacket.STATE}|{s.AckSeq}|CONTINUOUS{bodyMsg}";
+                string stateMsg = $"{UdpPacket.STATE}|{s.AckSeq}|CONTINUOUS|ROOM={RoomId}{bodyMsg}";
 
                 await _udp.SendToAsync(s.UdpEndPoint, stateMsg);
                 await _udp.SendToAsync(s.UdpEndPoint, itemsMsg);
