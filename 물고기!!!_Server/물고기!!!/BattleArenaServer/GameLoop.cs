@@ -138,6 +138,7 @@ namespace BattleArenaServer
         private const float GridScaleX = 0.88f;
         private const float GridScaleY = 0.8f;
         private const int InputTimeoutTicks = 5;
+        private const int RespawnSeconds = 5;
 
         /// <summary>
         /// ═══════════════════════════════════════════════
@@ -240,12 +241,16 @@ namespace BattleArenaServer
                 IntakeInputs();
 
                 // 2. 각 줄에서 하나씩 꺼내 걸음을 옮긴다
+                if (_inRound)
+                    RespawnPlayers(sessions, now);
                 StepPlayers(sessions, elapsedSeconds);
 
                 // 3. 게임 로직 — 판이 진행 중일 때만
                 if (_inRound)
                 {
-                    await CheckPickupsAsync(sessions);
+                    await CheckPredationAsync(sessions, now);
+                    if (_inRound)
+                        await CheckPickupsAsync(sessions);
 
                     if (_inRound)
                         FillItems(sessions);
@@ -281,6 +286,8 @@ namespace BattleArenaServer
             foreach (var s in sessions)
             {
                 s.Score = 0;
+                if (!s.IsAlive && TryAssignSpawn(s))
+                    s.RespawnAt = 0;
                 s.Coins = 0;
                 s.Gems = 0;
             }
@@ -434,21 +441,17 @@ namespace BattleArenaServer
 
         private bool TryAssignSpawn(ClientSession player)
         {
-            var occupied = new HashSet<(int X, int Y)>();
-
-            foreach (var other in GameServer.Instance.GetSessions())
-            {
-                if (other.UdpEndPoint != null)
-                    occupied.Add(((int)MathF.Round(other.X), (int)MathF.Round(other.Y)));
-            }
-
+            var active = GameServer.Instance.GetSessions().FindAll(other =>
+                other != player && other.UdpEndPoint != null && other.IsAlive);
+            float scale = FishRules.ScaleForScore(player.Score);
             var freeCells = new List<(int X, int Y)>();
-
             for (int y = 0; y < MAP_H; y++)
             {
                 for (int x = 0; x < MAP_W; x++)
                 {
-                    if (!occupied.Contains((x, y)))
+                    if (!active.Exists(other => FishRules.BoundsOverlap(
+                        (x - other.X) * GridScaleX, (y - other.Y) * GridScaleY,
+                        scale, FishRules.ScaleForScore(other.Score))))
                         freeCells.Add((x, y));
                 }
             }
@@ -582,7 +585,7 @@ namespace BattleArenaServer
                     }
                 }
 
-                if (_tick - s.LastDirectionTick >= InputTimeoutTicks)
+                if (!s.IsAlive || _tick - s.LastDirectionTick >= InputTimeoutTicks)
                     continue;
 
                 int dx = s.DirectionX;
@@ -613,6 +616,63 @@ namespace BattleArenaServer
         // ═══════════════════════════════════════
         // 3. 아이템
         // ═══════════════════════════════════════
+        private void RespawnPlayers(List<ClientSession> sessions, long now)
+        {
+            foreach (var player in sessions)
+            {
+                if (player.IsAlive || now < player.RespawnAt || !TryAssignSpawn(player))
+                    continue;
+
+                player.RespawnAt = 0;
+                player.DirectionX = 0;
+                player.DirectionY = 0;
+                player.LastDirectionTick = 0;
+                _pending.Remove(player.PlayerId);
+            }
+        }
+
+        private async Task CheckPredationAsync(List<ClientSession> sessions, long now)
+        {
+            bool scoreChanged = false;
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                ClientSession first = sessions[i];
+                if (first.UdpEndPoint == null || !first.IsAlive)
+                    continue;
+
+                for (int j = i + 1; j < sessions.Count && first.IsAlive; j++)
+                {
+                    ClientSession second = sessions[j];
+                    if (second.UdpEndPoint == null || !second.IsAlive || first.Score == second.Score)
+                        continue;
+
+                    ClientSession eater = first.Score > second.Score ? first : second;
+                    ClientSession victim = eater == first ? second : first;
+                    if (!FishRules.CoversThirtyPercent(
+                        (victim.X - eater.X) * GridScaleX, (victim.Y - eater.Y) * GridScaleY,
+                        FishRules.ScaleForScore(eater.Score), eater.FacingLeft,
+                        FishRules.ScaleForScore(victim.Score), victim.FacingLeft))
+                        continue;
+
+                    eater.Score += victim.Score;
+                    victim.Score = 1;
+                    victim.RespawnAt = now + RespawnSeconds * Stopwatch.Frequency;
+                    scoreChanged = true;
+                    Console.WriteLine($"[포식] {eater.Nickname} → {victim.Nickname} · {eater.Score}점");
+
+                    if (eater.Score >= TargetScore)
+                    {
+                        await BroadcastScoreAsync(sessions);
+                        EndRound(sessions);
+                        return;
+                    }
+                }
+            }
+
+            if (scoreChanged)
+                await BroadcastScoreAsync(sessions);
+        }
+
         private void FillItems(List<ClientSession> sessions)
         {
             if (_items.Count >= MAX_ITEMS)
@@ -624,7 +684,7 @@ namespace BattleArenaServer
 
             foreach (var player in sessions)
             {
-                if (player.UdpEndPoint == null)
+                if (player.UdpEndPoint == null || !player.IsAlive)
                     continue;
 
                 for (int y = 0; y < MAP_H; y++)
@@ -676,7 +736,7 @@ namespace BattleArenaServer
 
             foreach (var s in sessions)
             {
-                if (s.UdpEndPoint == null) continue;   // 아직 게임에 안 들어온 사람
+                if (s.UdpEndPoint == null || !s.IsAlive) continue;
 
                 foreach (var item in _items.Values)
                 {
@@ -779,7 +839,9 @@ namespace BattleArenaServer
             foreach (var s in sessions)
             {
                 if (s.UdpEndPoint == null) continue;
-                body.Append(FormattableString.Invariant($"|{s.PlayerId},{s.Nickname},{s.X:0.###},{s.Y:0.###},{(s.FacingLeft ? 1 : 0)}"));
+                int respawnMs = s.IsAlive ? 0 : (int)Math.Max(1,
+                    Math.Ceiling((s.RespawnAt - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency));
+                body.Append(FormattableString.Invariant($"|{s.PlayerId},{s.Nickname},{s.X:0.###},{s.Y:0.###},{(s.FacingLeft ? 1 : 0)},{respawnMs}"));
                 any = true;
             }
 

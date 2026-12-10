@@ -20,6 +20,8 @@ namespace BattleArenaServer
         public float X { get; set; }
         public float Y { get; set; }
         public bool FacingLeft { get; set; }
+        public long RespawnAt { get; set; }
+        public bool IsAlive => RespawnAt == 0;
 
         /// <summary>
         /// 이 플레이어의 UDP 주소
