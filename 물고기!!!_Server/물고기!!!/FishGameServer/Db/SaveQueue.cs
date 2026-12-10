@@ -45,9 +45,9 @@ namespace FishGameServer
         private long _saved;
         private long _failed;
 
-        public int  Pending => Volatile.Read(ref _pending);
-        public long Saved   => Interlocked.Read(ref _saved);
-        public long Failed  => Interlocked.Read(ref _failed);
+        public int Pending => Volatile.Read(ref _pending);
+        public long Saved => Interlocked.Read(ref _saved);
+        public long Failed => Interlocked.Read(ref _failed);
 
         /// <summary>
         /// 저장 요청 넣기 — GameLoop 가 부릅니다
@@ -141,22 +141,9 @@ namespace FishGameServer
 
             try
             {
-                // ═══════════════════════════════════════
-                // TODO 5 : 판 로그 저장
-                //
-                //   1. MatchLog log = MatchLog.From(m, matchId);        ← 완성본 (MatchRecord → 문서)
-                //   2. await MatchLogRepository.InsertAsync(log);        ← TODO 2
-                //   3. 서버 로그 : "[로그] 3판 → MongoDB (사건 12개 · _id 6b09…)"
-                // ═══════════════════════════════════════
                 MatchLog log = MatchLog.From(m, matchId);
                 await MatchLogRepository.InsertAsync(log);
-                
-                // 로그 3판을 몽고 DB로 저장? 3번도 코드를 써야하는지 앎.. 
-
-            }
-            catch (NotImplementedException ex)
-            {
-                Console.WriteLine($"[로그] {ex.Message} 가 비어 있습니다 — 판 로그를 남기지 않았습니다.");
+                Console.WriteLine($"[Mongo] 저장 완료 · match_id {matchId} · 이벤트 {log.Events.Count}개");
             }
             catch (MongoDB.Driver.MongoWriteException ex) when (ex.WriteError.Category == MongoDB.Driver.ServerErrorCategory.DuplicateKey)
             {
@@ -224,7 +211,7 @@ namespace FishGameServer
                         _ = s.SendAsync(new ChatEchoPacket
                         {
                             Nickname = "랭킹",
-                            Message  = $"전체 {rank}위 (최고 {best}점{(newBest ? " · 새 기록!" : "")})",
+                            Message = $"전체 {rank}위 (최고 {best}점{(newBest ? " · 새 기록!" : "")})",
                         });
                     }
                 }

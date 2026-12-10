@@ -25,12 +25,10 @@ namespace FishGameServer
     /// </summary>
     public static class MongoStore
     {
-        public const string DB_NAME   = "battlearena";
+        public const string DB_NAME = "fish_game";
         public const string LOGS_NAME = "match_logs";
 
-#pragma warning disable CS0649   // TODO 1 을 채우면 _db 에 값이 들어갑니다
         private static IMongoDatabase? _db;
-#pragma warning restore CS0649
 
         public static bool IsAvailable => _db != null;
 
@@ -39,56 +37,27 @@ namespace FishGameServer
 
         public static async Task<bool> ConnectAsync()
         {
+            _db = null;
             string config = Db.MongoConfig;
-            if (config.Length == 0)
+            if (string.IsNullOrWhiteSpace(config))
             {
-                Console.ForegroundColor = ConsoleColor.Yellow;
-                Console.WriteLine("[Mongo] dbsettings.json 에 \"Mongo\" 항목이 없습니다. MongoDB 없이 시작합니다.");
-                Console.ResetColor();
+                Console.WriteLine("[Mongo] dbsettings.json에 Mongo 주소가 없습니다.");
                 return false;
             }
 
             try
             {
-                // ═══════════════════════════════════════
-                // TODO 1 : MongoDB 연결 확인
-                //
-                //   1. var client = new MongoClient(config);     ← 아직 연결 안 함 (처음 명령 때 붙음)
-                //   2. IMongoDatabase db = client.GetDatabase(DB_NAME);
-                //   3. ping 명령으로 진짜 붙는지 확인
-                //        await db.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
-                //      MySQL 의 SELECT VERSION() · Redis 의 PING 과 같은 역할
-                //   4. "[Mongo] 연결 성공 — battlearena" 출력하고 _db 에 저장
-                //
-                //   ★ 서버가 꺼져 있으면 serverSelectionTimeoutMS(3초) 뒤에 TimeoutException
-                // ═══════════════════════════════════════
-                var client = new MongoClient(config);   
-                IMongoDatabase db = client.GetDatabase(DB_NAME);                       //_db 로 작성
-                                                                                      //  var sw = System.Diagnostics.Stopwatch.StartNew();
-                await db.RunCommandAsync<BsonDocument>(new BsonDocument(" ping", 1)); // BsonDocument r = await _db.RunCommandAsync<BsonDocument>(new BsonDocument(" ping", 1));
-                Console.WriteLine($"[Mongo] 연결 성공 - {DB_NAME}");                  //연결 성공 하면 battlearena 출력 _db 저장
-
-                _db = db;                                                             //
-
-                
-
-
-#pragma warning disable CS0162   // TODO 1 을 채우면 여기까지 옵니다
-                // ── 인덱스 만들기 (완성본) ──
-                await EnsureIndexesAsync();
+                var client = new MongoClient(config);
+                IMongoDatabase db = client.GetDatabase(DB_NAME);
+                await db.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1));
+                await EnsureIndexesAsync(db.GetCollection<MatchLog>(LOGS_NAME));
+                _db = db;
+                Console.WriteLine($"[Mongo] 연결 성공 — {DB_NAME}.{LOGS_NAME}");
                 return true;
-#pragma warning restore CS0162
-            }
-            catch (NotImplementedException)
-            {
-                throw;
             }
             catch (Exception ex)
             {
-                Console.ForegroundColor = ConsoleColor.Yellow;
                 Console.WriteLine($"[Mongo] 연결 실패 — {ex.GetType().Name}");
-                Console.WriteLine("        MongoDB 없이 시작합니다. 판 로그는 남지 않습니다. (Windows : 서비스 MongoDB 확인)");
-                Console.ResetColor();
                 return false;
             }
         }
@@ -101,10 +70,10 @@ namespace FishGameServer
         ///
         ///   MySQL 의 CREATE INDEX 와 같은 일입니다. 없으면 컬렉션 전체를 훑습니다(COLLSCAN).
         /// </summary>
-        private static async Task EnsureIndexesAsync()
+        private static async Task EnsureIndexesAsync(IMongoCollection<MatchLog> logs)
         {
             var keys = Builders<MatchLog>.IndexKeys;
-            await Logs.Indexes.CreateManyAsync(new[]
+            await logs.Indexes.CreateManyAsync(new[]
             {
                 new CreateIndexModel<MatchLog>(keys.Ascending(x => x.MatchId),
                     new CreateIndexOptions { Unique = true, Name = "uq_match_id" }),

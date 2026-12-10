@@ -46,10 +46,13 @@ namespace FishGameServer
         public double T { get; set; }          // 판 시작부터 몇 초
         public string Type { get; set; } = "";    // "pickup" · "lead"
         public string Who { get; set; } = "";
+        public int? WhoUid { get; set; }
+        public string? Target { get; set; }
+        public int? TargetUid { get; set; }
         public string? Item { get; set; }          // pickup : "coin" · "gem"
         public int? Points { get; set; }          // pickup
-        public int? X { get; set; }          // pickup
-        public int? Y { get; set; }          // pickup
+        public float? X { get; set; }
+        public float? Y { get; set; }
         public int? Score { get; set; }          // lead : 그때 점수
     }
 

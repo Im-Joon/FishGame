@@ -610,6 +610,9 @@ namespace FishGameServer
         // ═══════════════════════════════════════
         // 3. 아이템
         // ═══════════════════════════════════════
+        private double RoundEventTime() =>
+            Math.Round(Math.Max(0, (DateTime.Now - _roundStartedAt).TotalSeconds), 1);
+
         private void RespawnPlayers(List<ClientSession> sessions, long now)
         {
             foreach (var player in sessions)
@@ -622,6 +625,16 @@ namespace FishGameServer
                 player.DirectionY = 0;
                 player.LastDirectionTick = 0;
                 _pending.Remove(player.PlayerId);
+                _events.Add(new RoundEvent
+                {
+                    T = RoundEventTime(),
+                    Type = "respawn",
+                    Who = player.Nickname,
+                    WhoUid = player.DbPlayerId,
+                    X = player.X,
+                    Y = player.Y,
+                    Score = player.Score
+                });
             }
         }
 
@@ -648,11 +661,25 @@ namespace FishGameServer
                         FishRules.ScaleForScore(victim.Score), victim.FacingLeft))
                         continue;
 
-                    eater.Score += victim.Score;
+                    int absorbed = victim.Score;
+                    eater.Score += absorbed;
                     eater.Kills++;
                     victim.Deaths++;
                     victim.Score = 1;
                     victim.RespawnAt = now + RespawnSeconds * Stopwatch.Frequency;
+                    _events.Add(new RoundEvent
+                    {
+                        T = RoundEventTime(),
+                        Type = "predation",
+                        Who = eater.Nickname,
+                        WhoUid = eater.DbPlayerId,
+                        Target = victim.Nickname,
+                        TargetUid = victim.DbPlayerId,
+                        Points = absorbed,
+                        Score = eater.Score,
+                        X = victim.X,
+                        Y = victim.Y
+                    });
                     scoreChanged = true;
                     Console.WriteLine($"[포식] {eater.Nickname} → {victim.Nickname} · {eater.Score}점");
 
@@ -755,12 +782,14 @@ namespace FishGameServer
                 else who.Coins++;
 
                 // [10주차] 판 로그 — 아이템 먹음
-                double t = Math.Round((DateTime.Now - _roundStartedAt).TotalSeconds, 1);
+                double t = RoundEventTime();
                 _events.Add(new RoundEvent
                 {
                     T = t,
                     Type = "pickup",
                     Who = who.Nickname,
+                    WhoUid = who.DbPlayerId,
+                    Score = who.Score,
                     Item = what.Type == 1 ? "gem" : "coin",
                     Points = what.Points,
                     X = what.X,
